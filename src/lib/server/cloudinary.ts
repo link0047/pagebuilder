@@ -9,6 +9,7 @@ export async function uploadToCloudinary(blob: Blob, publicId: string): Promise<
   formData.append("file", blob);
   formData.append("public_id", publicId);
   formData.append("overwrite", "true");
+  formData.append("invalidate", "true");
   formData.append("transformation", "c_fill,ar_16:9,g_north");
 
   const response = await fetch(CLOUDINARY_UPLOAD_URL, {

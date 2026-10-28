@@ -14,7 +14,8 @@ pool.on("error", (err: Error) => {
   console.error(JSON.stringify({
     level: "warn",
     source: "neon-auth-pool",
-    message: err.message,
+    message: err.message || err.name || "idle pool connection dropped",
+    stack: err.stack,
     time: new Date().toISOString(),
   }));
 });

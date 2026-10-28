@@ -218,7 +218,9 @@ export const duplicateBuild = command(duplicateBuildSchema, async ({ id }) => {
       FROM builds
       WHERE id = ${id}
     `;
+
     if (original.length === 0) error(404, "Build not found");
+
     const build = original[0];
     const result = await sql`
       INSERT INTO builds (name, build_type, content, thumbnail_url, created_by, updated_by)
@@ -232,6 +234,7 @@ export const duplicateBuild = command(duplicateBuildSchema, async ({ id }) => {
       )
       RETURNING id, name;
     `;
+
     return result[0] as { id: string; name: string };
   } catch (err) {
     if (isHttpError(err)) throw err;

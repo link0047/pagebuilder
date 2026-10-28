@@ -32,6 +32,8 @@
 
 <style>
   .wcag-ui-group {
+    --wcag-ui-group-gap: 0;
+
     display: grid;
     gap: var(--wcag-ui-group-gap);
     width: 100%;
