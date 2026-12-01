@@ -29,6 +29,7 @@ export class MenuState {
   #setOpen: (value: boolean) => void;
   #getCloseOnSelect: () => boolean;
   #focusTrigger: () => void;
+  #parent: MenuState | undefined;
   #externalCleanups: Array<() => void> = [];
 
   constructor(options: {
@@ -36,11 +37,14 @@ export class MenuState {
     setOpen: (value: boolean) => void;
     closeOnSelect: () => boolean;
     focusTrigger: () => void;
+    /** The menu this one opens from, when it is a submenu. */
+    parent?: MenuState;
   }) {
     this.#getOpen = options.open;
     this.#setOpen = options.setOpen;
     this.#getCloseOnSelect = options.closeOnSelect;
     this.#focusTrigger = options.focusTrigger;
+    this.#parent = options.parent;
 
     activeMenus.add(this);
     for (const source of externalClickSources) this.#externalCleanups.push(source(this.close));
@@ -59,6 +63,19 @@ export class MenuState {
     if (!this.#getOpen()) return;
     this.#setOpen(false);
     if (returnFocus) this.#focusTrigger();
+  };
+
+  /**
+   * Close this menu and every menu it opened from. Choosing an item calls this, so a submenu
+   * choice closes the whole stack and focus lands on the first trigger. `close` alone closes one level.
+   */
+  closeAll = (returnFocus = true): void => {
+    if (!this.#parent) {
+      this.close(returnFocus);
+      return;
+    }
+    this.close(false);
+    this.#parent.closeAll(returnFocus);
   };
 
   destroy(): void {

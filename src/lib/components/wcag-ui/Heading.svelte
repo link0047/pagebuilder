@@ -14,6 +14,8 @@
     weight?: Weight | (string & {});
     alignment?: Alignment;
     color?: string;
+    /** Hides the heading visually; screen readers still read it. */
+    visuallyHidden?: boolean;
     children?: Snippet;
   };
 
@@ -23,6 +25,7 @@
     weight,
     alignment = "left",
     color,
+    visuallyHidden = false,
     children,
     class: className,
     ...restProps
@@ -41,6 +44,7 @@
     isNamedValue(size, sizeNames) && `wcag-ui-heading--size-${size}`,
     isNamedValue(weight, weightNames) && `wcag-ui-heading--weight-${weight}`,
     alignment !== "left" && `wcag-ui-heading--align-${alignment}`,
+    visuallyHidden && "wcag-ui-heading--visually-hidden",
     className,
   ]}
   style:--wcag-ui-heading-font-size={rawValue(size, sizeNames)}
@@ -130,4 +134,17 @@
   .wcag-ui-heading--align-center { text-align: center; }
 
   .wcag-ui-heading--align-right  { text-align: right; }
+
+  /* ── States ── */
+  .wcag-ui-heading--visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
 </style>

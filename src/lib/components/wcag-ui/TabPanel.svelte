@@ -27,6 +27,7 @@
   class={[
     "wcag-ui-tabs__panel",
     config.variant === "outlined" && "wcag-ui-tabs__panel--outlined",
+    config.variant === "outlined" && tabState.isFirstTabSelected && "wcag-ui-tabs__panel--flush-start",
     config.variant === "underline" && "wcag-ui-tabs__panel--underline",
     className,
   ]}
@@ -53,11 +54,15 @@
   }
 
   /* ── Variants ── */
+  /* The top border is the rule the tabs sit on (the list overlaps it by 1px) */
   .wcag-ui-tabs__panel--outlined {
     border: 1px solid var(--wcag-ui-tabs-outline-color, #c5c5cb);
-    border-top: none;
-    border-bottom-left-radius: .5rem;
-    border-bottom-right-radius: .5rem;
+    border-radius: var(--wcag-ui-tabs-panel-radius, .5rem);
+  }
+
+  /* The first tab is selected, so its edge continues into the panel's: no rounded corner there */
+  .wcag-ui-tabs__panel--flush-start {
+    border-top-left-radius: 0;
   }
 
   .wcag-ui-tabs__panel--underline {

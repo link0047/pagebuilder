@@ -1,0 +1,36 @@
+/*
+  Free-form placement. x / y are percentages across the container (the Hero's content box or a card's
+  overlay, both positioned). The translate pulls the element back by the same share of its own size, so 0%
+  sits flush left / top and 100% flush right / bottom.
+
+  max-content with a 100% cap keeps long text from wrapping at the space left of the anchor point: it wraps
+  at the container's width instead, and the translate keeps it inside at both ends.
+
+  The class is tripled so it wins over a component's own positioning whatever order the stylesheets load.
+  668 / 1025 mirror BREAKPOINTS.tablet / .desktop; keep them in sync with #lib/constants/breakpoints.js.
+*/
+.spn-ui-freeform.spn-ui-freeform.spn-ui-freeform {
+  position: absolute;
+  left: var(--spn-ui-freeform-x-m);
+  top: var(--spn-ui-freeform-y-m);
+  translate: calc(-1 * var(--spn-ui-freeform-x-m)) calc(-1 * var(--spn-ui-freeform-y-m));
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+}
+
+@media (min-width: 668px) {
+  .spn-ui-freeform.spn-ui-freeform.spn-ui-freeform {
+    left: var(--spn-ui-freeform-x-t);
+    top: var(--spn-ui-freeform-y-t);
+    translate: calc(-1 * var(--spn-ui-freeform-x-t)) calc(-1 * var(--spn-ui-freeform-y-t));
+  }
+}
+
+@media (min-width: 1025px) {
+  .spn-ui-freeform.spn-ui-freeform.spn-ui-freeform {
+    left: var(--spn-ui-freeform-x-d);
+    top: var(--spn-ui-freeform-y-d);
+    translate: calc(-1 * var(--spn-ui-freeform-x-d)) calc(-1 * var(--spn-ui-freeform-y-d));
+  }
+}

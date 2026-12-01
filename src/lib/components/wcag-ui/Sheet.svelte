@@ -82,6 +82,7 @@
   {/if}
   <div
     class={["wcag-ui-sheet-wrapper", `wcag-ui-sheet-wrapper--placement-${placement}`, open && "wcag-ui-sheet-wrapper--open"]}
+    inert={!open}
   >
     <div
       bind:this={ref}

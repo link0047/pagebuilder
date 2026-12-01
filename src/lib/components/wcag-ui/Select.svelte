@@ -6,6 +6,10 @@
   type Variant = "flat" | "outlined" | "filled";
   type LabelPosition = "above" | "left" | "inside";
   type Size = "xs" | "sm" | "md" | "lg" | "xl";
+  /** The corner radius, the same values as Textfield. "default" is the original .25rem. */
+  type Shape = "default" | "square" | "rounded" | "curved" | "pill";
+  /** The built-in icon: the up and down arrows, or a single chevron. */
+  type Indicator = "updown" | "chevron";
 
   export type Props = Omit<HTMLSelectAttributes, "size" | "value" | "children" | "multiple" | "required"> & {
     children?: Snippet;
@@ -14,6 +18,9 @@
     labelPosition?: LabelPosition;
     variant?: Variant;
     size?: Size;
+    shape?: Shape;
+    /** Which built-in icon to show. Ignored when `icon` is passed. Defaults to the up and down arrows. */
+    indicator?: Indicator;
     required?: boolean;
     description?: string | Snippet;
     /** Error message. Shown (and the select marked invalid) when set. */
@@ -22,29 +29,51 @@
     invalid?: boolean;
     value?: string | number;
     ref?: HTMLSelectElement | null;
+    /** Replaces the built-in icon. Decorative: it is hidden from assistive tech and ignores clicks. */
+    icon?: Snippet;
   };
 
   let {
     children,
+    icon,
     label,
     hideLabel = false,
     labelPosition = "above",
     variant = "outlined",
     size = "md",
+    shape = "default",
+    indicator = "updown",
     required = false,
     description,
     error,
     invalid,
     id,
+    "aria-describedby": describedby,
     value = $bindable(),
     ref = $bindable(null),
     class: className,
     ...restProps
   }: Props = $props();
 
+  // The field's own description and error ids, plus any the caller points at, such as a row's description.
+  const joinIds = (own: string | undefined) => [own, describedby].filter(Boolean).join(" ") || undefined;
+
   // A hidden label has nothing to sit inside, so it falls back to stacked.
   const effectivePosition = $derived(hideLabel ? "above" : labelPosition);
 </script>
+
+<!-- The two built-in icons. They use currentColor, so --wcag-ui-select-icon-color colours them. -->
+{#snippet updown()}
+  <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 24 24">
+    <path d="M12 18.17L8.83 15l-1.41 1.41L12 21l4.59-4.59L15.17 15M12 5.83L15.17 9l1.41-1.41L12 3 7.41 7.59 8.83 9 12 5.83z" />
+  </svg>
+{/snippet}
+
+{#snippet chevron()}
+  <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="currentColor" viewBox="0 0 24 24">
+    <path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" />
+  </svg>
+{/snippet}
 
 <Field
   {label}
@@ -64,6 +93,7 @@
         "wcag-ui-select",
         variant !== "outlined" && `wcag-ui-select--${variant}`,
         size !== "md" && `wcag-ui-select--size-${size}`,
+        shape !== "default" && `wcag-ui-select--shape-${shape}`,
       ]}
       data-label-position={effectivePosition}
     >
@@ -82,12 +112,22 @@
         bind:value
         class="wcag-ui-select__native-control"
         id={field.id}
-        aria-describedby={field["aria-describedby"]}
+        aria-describedby={joinIds(field["aria-describedby"])}
         aria-invalid={field["aria-invalid"]}
         aria-required={field["aria-required"]}
       >
         {@render children?.()}
       </select>
+
+      <span class="wcag-ui-select__icon" aria-hidden="true">
+        {#if icon}
+          {@render icon()}
+        {:else if indicator === "chevron"}
+          {@render chevron()}
+        {:else}
+          {@render updown()}
+        {/if}
+      </span>
     </div>
   {/snippet}
 </Field>
@@ -106,6 +146,8 @@
     --wcag-ui-select-border-color: #989898;
     --wcag-ui-select-border-color-hover: #000;
     --wcag-ui-select-border-color-focus: var(--wcag-ui-focus-color, #007acc);
+    --wcag-ui-select-border-color-error: var(--wcag-ui-field-error-color, var(--wcag-ui-error-text-color, #b22327));
+    --wcag-ui-select-border-color-disabled: var(--wcag-ui-select-border-color);
     --wcag-ui-select-icon-color: #212121;
 
     /* Layout */
@@ -128,8 +170,7 @@
     --wcag-ui-select-inside-label-gap: .125rem;
 
     /* Icon */
-    --wcag-ui-select-icon-size: 1.5rem;
-    --wcag-ui-select-icon-svg: url('data:image/svg+xml, <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="%23212121" viewBox="0 0 24 24"><path d="M12 18.17L8.83 15l-1.41 1.41L12 21l4.59-4.59L15.17 15M12 5.83L15.17 9l1.41-1.41L12 3 7.41 7.59 8.83 9 12 5.83z"/></svg>');
+    --wcag-ui-select-icon-size: 1.25rem;
   }
 
   /* ── Base ── */
@@ -156,15 +197,23 @@
     /* Leave room for the chevron on the end side */
     padding: var(--wcag-ui-select-padding);
     padding-inline-end: calc(var(--wcag-ui-select-padding) + var(--wcag-ui-select-icon-size));
-    background-image: var(--wcag-ui-select-icon-svg);
-    background-repeat: no-repeat;
-    background-position: right .25rem center;
-    background-size: var(--wcag-ui-select-icon-size);
     cursor: pointer;
     transition: outline-color var(--wcag-ui-select-transition-duration) var(--wcag-ui-select-transition-timing-function);
   }
 
   /* ── Elements ── */
+  .wcag-ui-select__icon {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: .25rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--wcag-ui-select-icon-size);
+    color: var(--wcag-ui-select-icon-color);
+    pointer-events: none;
+  }
+
   .wcag-ui-select__inside-label {
     position: absolute;
     top: var(--wcag-ui-select-inside-label-offset);
@@ -188,6 +237,23 @@
   .wcag-ui-select--filled {
     --wcag-ui-select-bg-color: #f5f5f5;
     --wcag-ui-select-border-color: #dcdcdc;
+  }
+
+  /* ── Shapes ── */
+  .wcag-ui-select--shape-square {
+    --wcag-ui-select-border-radius: 0;
+  }
+
+  .wcag-ui-select--shape-rounded {
+    --wcag-ui-select-border-radius: .5rem;
+  }
+
+  .wcag-ui-select--shape-curved {
+    --wcag-ui-select-border-radius: .75rem;
+  }
+
+  .wcag-ui-select--shape-pill {
+    --wcag-ui-select-border-radius: 9999px;
   }
 
   /* ── Sizes ── */
@@ -235,10 +301,11 @@
   }
 
   .wcag-ui-select__native-control[aria-invalid="true"] {
-    border-color: var(--wcag-ui-select-border-color-error, var(--wcag-ui-field-error-color, var(--wcag-ui-error-text-color, #b22327)));
+    border-color: var(--wcag-ui-select-border-color-error);
   }
 
   .wcag-ui-select__native-control:disabled {
+    border-color: var(--wcag-ui-select-border-color-disabled);
     opacity: 0.5;
     cursor: not-allowed;
   }

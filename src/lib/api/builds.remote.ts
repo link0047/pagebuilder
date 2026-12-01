@@ -1,126 +1,112 @@
-import { getRequestEvent, query, command } from "$app/server";
-import { error, redirect, isHttpError } from "@sveltejs/kit";
-import { sql } from "$lib/server/database";
-import { uploadToCloudinary } from "$lib/server/cloudinary";
+import { query, command } from "$app/server";
+import { error } from "@sveltejs/kit";
+import { sql } from "#lib/server/database/index.js";
+import { uploadToCloudinary } from "#lib/server/cloudinary.js";
+import { requireAuth, requireCan, canChangeStatus } from "#lib/server/session.js";
+import { withErrors } from "#lib/server/errors.js";
+import {
+  DEFAULT_PAGE_SIZE,
+  LOCK_STALE_INTERVAL,
+  buildFilters,
+  buildListSelect,
+  jsonb,
+  keysetClause,
+  lockAvailableFor,
+} from "#lib/server/builds/queries.js";
+import { syncUsages } from "#lib/server/builds/usages.js";
+import { recordVersion, recordStatusVersion } from "#lib/server/builds/versions.js";
+import { recordActivity } from "#lib/server/activity.js";
 import {
   createBuildSchema,
-  createTemplateSchema,
-  updateBuildSchema,
-  updateTemplateSchema,
   deleteBuildSchema,
-  deleteTemplateSchema,
   duplicateBuildSchema,
-  lockBuildSchema,
   getBuildSchema,
   listBuildsSchema,
   recentBuildsSchema,
+  setBuildArchivedSchema,
+  setBuildStatusSchema,
+  setBuildThumbnailSchema,
+  updateBuildSchema,
   uploadThumbnailSchema,
-} from "$lib/schema/builds";
+} from "#lib/schema/builds.js";
+import {
+  BUILD_STATUS_TRANSITIONS,
+  type BuildListItem,
+  type BuildResult,
+  type BuildStatus,
+} from "#lib/types/builds.types.js";
 
-const LOCK_STALE_INTERVAL = "5 minutes";
-const DEFAULT_PAGE_SIZE = 20;
+export const getBuilds = query(
+  listBuildsSchema,
+  async ({ cursor, limit = DEFAULT_PAGE_SIZE, ...filters }) => {
+    requireAuth();
+    return (await sql`
+      ${buildListSelect}
+      WHERE ${keysetClause(cursor)}
+        AND ${buildFilters(filters)}
+      ORDER BY b.created_at DESC, b.id DESC
+      LIMIT ${limit}
+    `) as unknown as BuildListItem[];
+  },
+);
 
-export type BuildListItem = {
-  id: string;
-  name: string;
-  build_type: string;
-  created_at: string;
-  updated_at: string;
-  thumbnail_url: string | null;
-  locked_by: string | null;
-  locked_at: string | null;
-  author: string;
-  updated_by_name: string;
-  locked_by_name: string | null;
-};
-
-export type BuildResult = BuildListItem & {
-  content: any; // or RootNode if you import it
-};
-
-export type TemplateResult = {
-  id: string;
-  name: string;
-  description: string | null;
-  build_type: string;
-  content: any;
-  thumbnail_url: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-type Cursor = { created_at: string; id: string };
-
-function requireAuth() {
-  const { locals } = getRequestEvent();
-  if (!locals.user) redirect(307, "/login");
-  return locals.user;
-}
-
-// Shared SELECT for list rows. No `content` (fetched lazily via getBuild).
-const buildListSelect = sql`
-  SELECT
-    b.id,
-    b.name,
-    b.build_type,
-    b.created_at::text,
-    b.updated_at::text,
-    b.thumbnail_url,
-    b.locked_by,
-    b.locked_at,
-    u1.name AS author,
-    u2.name AS updated_by_name,
-    u3.name AS locked_by_name
-  FROM builds b
-  LEFT JOIN "user" u1 ON b.created_by = u1.id
-  LEFT JOIN "user" u2 ON b.updated_by = u2.id
-  LEFT JOIN "user" u3 ON b.locked_by = u3.id
-`;
-
-// Keyset clause. Order columns/directions MUST match the ORDER BY in each caller.
-function keysetClause(cursor?: Cursor) {
-  return cursor
-    ? sql`(b.created_at, b.id) < (${cursor.created_at}, ${cursor.id})`
-    : sql`TRUE`;
-}
-
-export const getBuilds = query(listBuildsSchema, async ({ cursor, limit = DEFAULT_PAGE_SIZE }) => {
+// For the builds page. BuildManager scopes, filters and sorts the whole list in the browser, so this takes
+// only the cursor and page size, and includes archived and recently deleted builds (the Archived tab).
+// Page through it until a page comes back short.
+export const getBuildList = query(listBuildsSchema, async ({ cursor, limit = DEFAULT_PAGE_SIZE }) => {
   requireAuth();
-  return await sql`
+  return (await sql`
     ${buildListSelect}
     WHERE ${keysetClause(cursor)}
+      AND (b.deleted_at IS NULL OR b.deleted_at > NOW() - INTERVAL '30 days')
     ORDER BY b.created_at DESC, b.id DESC
     LIMIT ${limit}
-  ` as BuildListItem[];
+  `) as unknown as BuildListItem[];
 });
 
-export const getUserBuilds = query(listBuildsSchema, async ({ cursor, limit = DEFAULT_PAGE_SIZE }) => {
-  const user = requireAuth();
-  return await sql`
-    ${buildListSelect}
-    WHERE b.created_by = ${user.id}
-      AND ${keysetClause(cursor)}
-    ORDER BY b.created_at DESC, b.id DESC
-    LIMIT ${limit}
-  ` as BuildListItem[];
-});
+export const getUserBuilds = query(
+  listBuildsSchema,
+  async ({ cursor, limit = DEFAULT_PAGE_SIZE, ...filters }) => {
+    const user = requireAuth();
+    return (await sql`
+      ${buildListSelect}
+      WHERE b.created_by = ${user.id}
+        AND ${keysetClause(cursor)}
+        AND ${buildFilters(filters)}
+      ORDER BY b.created_at DESC, b.id DESC
+      LIMIT ${limit}
+    `) as unknown as BuildListItem[];
+  },
+);
 
 export const getRecentBuilds = query(recentBuildsSchema, async ({ limit = 5 }) => {
   requireAuth();
-  return await sql`
+  return (await sql`
     ${buildListSelect}
     ORDER BY b.created_at DESC, b.id DESC
     LIMIT ${limit}
-  ` as BuildListItem[];
+  `) as unknown as BuildListItem[];
 });
 
-// Single full row (with content) for opening a build in the editor.
+// People who have created at least one build. Feeds the author filter dropdown.
+export const getBuildAuthors = query(async () => {
+  requireAuth();
+  return (await sql`
+    SELECT u.id, u.name
+    FROM "user" u
+    WHERE EXISTS (SELECT 1 FROM builds b WHERE b.created_by = u.id)
+    ORDER BY u.name
+  `) as unknown as { id: string; name: string }[];
+});
+
+// Single full row (with content and version) for opening a build in the editor.
 export const getBuild = query(getBuildSchema, async ({ id }) => {
   requireAuth();
-  const result = await sql`
+  const result = (await sql`
     SELECT
-      b.id, b.name, b.build_type, b.created_at::text, b.updated_at::text,
-      b.content, b.thumbnail_url, b.locked_by, b.locked_at,
+      b.id, b.name, b.build_type, b.brand, b.status, b.version,
+      to_char(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at, to_char(b.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
+      b.content, b.thumbnail_url, b.locked_by, to_char(b.locked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS locked_at,
       u1.name AS author,
       u2.name AS updated_by_name,
       u3.name AS locked_by_name
@@ -129,243 +115,268 @@ export const getBuild = query(getBuildSchema, async ({ id }) => {
     LEFT JOIN "user" u2 ON b.updated_by = u2.id
     LEFT JOIN "user" u3 ON b.locked_by = u3.id
     WHERE b.id = ${id}
-  ` as BuildResult[];
+  `) as unknown as BuildResult[];
 
   if (result.length === 0) error(404, "Build not found");
   return result[0];
 });
 
-export const createBuild = command(createBuildSchema, async ({ name, buildType, content, thumbnailUrl }) => {
-  const user = requireAuth();
-  const createdBy = user.id;
-  try {
-    const result = await sql`
-      INSERT INTO builds (name, build_type, content, thumbnail_url, created_by, updated_by)
-      VALUES (${name}, ${buildType}, ${content}, ${thumbnailUrl}, ${createdBy}, ${createdBy})
-      RETURNING id, name;
-    `;
-    return result[0] as { id: string; name: string };
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Failed to create build: ${message}`);
-    error(500, `Failed to create build: ${message}`);
-  }
+// Cheap check used while viewing a build someone else is editing: no content, so it can be polled.
+// The viewer fetches the full build with getBuild only when `version` has moved. `lock_active` is
+// the same stale-lock test the build list uses.
+export const getBuildHead = query(getBuildSchema, async ({ id }) => {
+  requireAuth();
+  const [row] = await sql`
+    SELECT
+      b.version,
+      b.name,
+      b.status,
+      b.deleted_at IS NOT NULL AS deleted,
+      b.locked_by,
+      u.name AS locked_by_name,
+      (b.locked_by IS NOT NULL AND b.locked_at >= NOW() - (${LOCK_STALE_INTERVAL})::interval) AS lock_active
+    FROM builds b
+    LEFT JOIN "user" u ON b.locked_by = u.id
+    WHERE b.id = ${id}
+  `;
+  if (!row) error(404, "Build not found");
+  return row as {
+    version: number;
+    name: string;
+    status: BuildStatus;
+    deleted: boolean;
+    locked_by: string | null;
+    locked_by_name: string | null;
+    lock_active: boolean;
+  };
 });
 
-export const updateBuild = command(updateBuildSchema, async ({ id, name, buildType, content, thumbnailUrl }) => {
+// builds.thumbnail_url is NOT NULL. Same placeholder the editor layout uses until a real thumbnail is captured.
+const PLACEHOLDER_THUMBNAIL = "https://placehold.co/400x400";
+
+export const createBuild = command(
+  createBuildSchema,
+  async ({ name, buildType, brand, content, thumbnailUrl, goesLiveAt }) => {
+    const user = requireCan("edit");
+    return withErrors("Failed to create build", async () => {
+      const [row] = await sql`
+        INSERT INTO builds (name, build_type, brand, content, thumbnail_url, goes_live_at, created_by, updated_by)
+        VALUES (${name}, ${buildType}, ${brand}, ${jsonb(content)}::jsonb, ${thumbnailUrl ?? PLACEHOLDER_THUMBNAIL}, ${goesLiveAt ?? null}::timestamptz, ${user.id}, ${user.id})
+        RETURNING id, name, version
+      `;
+      await syncUsages(row.id, content);
+      await recordVersion({ buildId: row.id, version: row.version, kind: "created", userId: user.id, status: "Draft", content });
+      return row as { id: string; name: string; version: number };
+    });
+  },
+);
+
+export const updateBuild = command(
+  updateBuildSchema,
+  async ({ id, baseVersion, name, buildType, brand, content, thumbnailUrl, source }) => {
+    const user = requireCan("edit");
+    return withErrors("Failed to update build", async () => {
+      // updated_at is set by the trigger. Saving content to a build that is In Review, Approved or Ready sends it back
+      // to Draft (EDIT_RESETS_STATUS in builds.types.ts). A rename or other non-content save leaves the status alone.
+      const rows = await sql`
+        UPDATE builds b
+        SET
+          name = COALESCE(${name ?? null}, name),
+          build_type = COALESCE(${buildType ?? null}, build_type),
+          brand = COALESCE(${brand ?? null}, brand),
+          content = COALESCE(${content ? jsonb(content) : null}::jsonb, content),
+          thumbnail_url = COALESCE(${thumbnailUrl ?? null}, thumbnail_url),
+          status = CASE
+            WHEN ${content !== undefined}::boolean AND b.status IN ('In Review', 'Approved', 'Ready') THEN 'Draft'
+            ELSE b.status
+          END,
+          updated_by = ${user.id},
+          version = version + 1
+        WHERE b.id = ${id}
+          AND b.version = ${baseVersion}
+          AND ${lockAvailableFor(user.id)}
+        RETURNING b.id, b.name, b.status, to_char(b.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at, b.version, b.locked_by, to_char(b.locked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS locked_at
+      `;
+
+      if (rows.length === 0) {
+        // Tell "someone else holds a live lock" (423) apart from "your copy is stale" (409).
+        const [existing] = await sql`
+          SELECT u.name AS locked_by_name, NOT ${lockAvailableFor(user.id)} AS locked_by_other
+          FROM builds b
+          LEFT JOIN "user" u ON u.id = b.locked_by
+          WHERE b.id = ${id}
+        `;
+        if (!existing) error(404, "Build not found");
+        if (existing.locked_by_other) {
+          error(423, `Build is locked by ${existing.locked_by_name ?? "another user"}`);
+        }
+        error(409, "Build was modified by someone else");
+      }
+
+      if (content) {
+        await syncUsages(id, content);
+        // Shown on Recent activity. Never lets a logging problem fail the save.
+        await recordActivity(user.id, id, "edit");
+        await recordVersion({
+          buildId: id,
+          version: rows[0].version,
+          kind: source === "manual" ? "manual" : "auto",
+          userId: user.id,
+          status: rows[0].status,
+          content,
+        });
+      }
+      return rows[0];
+    });
+  },
+);
+
+// Called after every save once the new screenshot is uploaded. It does not bump `version`,
+// so a thumbnail update can never make the next content save conflict.
+export const setBuildThumbnail = command(setBuildThumbnailSchema, async ({ id, thumbnailUrl }) => {
+  const user = requireCan("edit");
+  return withErrors("Failed to update thumbnail", async () => {
+    const rows = await sql`
+      UPDATE builds b
+      SET thumbnail_url = ${thumbnailUrl}
+      WHERE b.id = ${id} AND ${lockAvailableFor(user.id)}
+      RETURNING b.id
+    `;
+    if (rows.length === 0) error(423, "Build is locked by another user");
+    return { success: true };
+  });
+});
+
+export const setBuildStatus = command(setBuildStatusSchema, async ({ id, baseVersion, status }) => {
   const user = requireAuth();
-  try {
-    const result = await sql`
+  return withErrors("Failed to change status", async () => {
+    const [current] = await sql`SELECT status FROM builds WHERE id = ${id}`;
+    if (!current) error(404, "Build not found");
+
+    const from = current.status as BuildStatus;
+    if (!BUILD_STATUS_TRANSITIONS[from].includes(status)) {
+      error(400, `A build can't move from ${from} to ${status}`);
+    }
+    if (!canChangeStatus(user, status)) {
+      error(403, `Your role can't move a build to ${status}`);
+    }
+
+    const rows = await sql`
       UPDATE builds
-      SET
-        name = COALESCE(${name}, name),
-        build_type = COALESCE(${buildType}, build_type),
-        content = COALESCE(${content}, content),
-        thumbnail_url = COALESCE(${thumbnailUrl}, thumbnail_url),
-        updated_by = ${user.id},
-        updated_at = NOW()
-      WHERE id = ${id}
-        AND (
-          locked_by IS NULL
-          OR locked_by = ${user.id}
-          OR locked_at < NOW() - (${LOCK_STALE_INTERVAL})::interval
-        )
-      RETURNING id, name, updated_at, locked_by, locked_at;
+      SET status = ${status}, updated_by = ${user.id}, version = version + 1
+      WHERE id = ${id} AND version = ${baseVersion} AND status = ${from}
+      RETURNING id, status, version, to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at
+    `;
+    if (rows.length === 0) error(409, "Build was modified by someone else");
+    await recordStatusVersion(id, rows[0].version, user.id, from, status);
+    return rows[0];
+  });
+});
+
+// Why an UPDATE matched no row: there is no such live build (404), the caller isn't allowed to
+// change it (403, only when `ownerOnly` names the user who must own it), or someone else holds the lock (423).
+async function failMutation(id: string, notFound: string, ownerOnly?: string): Promise<never> {
+  const [existing] = await sql`
+    SELECT u.name AS locked_by_name, b.created_by
+    FROM builds b
+    LEFT JOIN "user" u ON b.locked_by = u.id
+    WHERE b.id = ${id} AND b.deleted_at IS NULL
+  `;
+  if (!existing) error(404, notFound);
+  if (ownerOnly && String(existing.created_by) !== String(ownerOnly)) {
+    error(403, "Only the person who created this build can delete it");
+  }
+  error(423, `Build is locked by ${existing.locked_by_name ?? "another user"}`);
+}
+
+// Soft delete: the build moves to Archived > Recently deleted and can be restored for 30 days.
+export const deleteBuild = command(deleteBuildSchema, async ({ id }) => {
+  const user = requireCan("edit");
+  return withErrors("Failed to delete build", async () => {
+    const result = await sql`
+      UPDATE builds b
+      SET deleted_at = NOW(), locked_by = NULL, locked_at = NULL
+      WHERE b.id = ${id}
+        AND b.created_by = ${user.id}
+        AND b.deleted_at IS NULL
+        AND ${lockAvailableFor(user.id)}
+      RETURNING b.id
     `;
     if (result.length === 0) {
-      const existing = await sql`
-        SELECT u.name AS locked_by_name
-        FROM builds b
-        LEFT JOIN "user" u ON b.locked_by = u.id
-        WHERE b.id = ${id}
+      // Deleting something you already deleted is a no-op, not an error. This happens when the
+      // list on screen is out of date, and the caller refreshes it afterwards.
+      const [already] = await sql`
+        SELECT 1 AS found FROM builds b
+        WHERE b.id = ${id} AND b.created_by = ${user.id} AND b.deleted_at IS NOT NULL
       `;
-      if (existing.length === 0) error(404, "Build not found");
-      error(423, `Build is locked by ${existing[0].locked_by_name ?? "another user"}`);
+      if (already) return { success: true };
+      await failMutation(id, "Build not found", user.id);
     }
-    return result[0];
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Failed to update build: ${message}`);
-    error(500, `Failed to update build: ${message}`);
-  }
+    return { success: true };
+  });
 });
 
-export const deleteBuild = command(deleteBuildSchema, async ({ id }) => {
-  const user = requireAuth();
-  try {
-    const result = await sql`
-      DELETE FROM builds
-      WHERE id = ${id} AND created_by = ${user.id}
-      RETURNING id;
-    `;
-    if (result.length === 0) error(404, "Build not found or unauthorized");
+// Archive hides a build from the main list. Restore also brings back a deleted build.
+// Neither bumps version or updated_at (see the 0004 trigger), so an open editor is not made stale.
+export const setBuildArchived = command(setBuildArchivedSchema, async ({ id, archived }) => {
+  const user = requireCan("edit");
+  return withErrors("Failed to update build", async () => {
+    const result = archived
+      ? await sql`
+          UPDATE builds b
+          SET archived_at = NOW()
+          WHERE b.id = ${id} AND b.deleted_at IS NULL AND ${lockAvailableFor(user.id)}
+          RETURNING b.id
+        `
+      : await sql`
+          UPDATE builds b
+          SET archived_at = NULL, deleted_at = NULL
+          WHERE b.id = ${id}
+          RETURNING b.id
+        `;
+    if (result.length === 0) await failMutation(id, "Build not found");
     return { success: true };
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Failed to delete build: ${message}`);
-    error(500, `Failed to delete build: ${message}`);
-  }
+  });
 });
 
 export const duplicateBuild = command(duplicateBuildSchema, async ({ id }) => {
-  const user = requireAuth();
-  try {
-    const original = await sql`
-      SELECT name, build_type, content, thumbnail_url
+  const user = requireCan("edit");
+  return withErrors("Failed to duplicate build", async () => {
+    const [build] = await sql`
+      SELECT name, build_type, brand, content, thumbnail_url
       FROM builds
       WHERE id = ${id}
     `;
+    if (!build) error(404, "Build not found");
 
-    if (original.length === 0) error(404, "Build not found");
-
-    const build = original[0];
-    const result = await sql`
-      INSERT INTO builds (name, build_type, content, thumbnail_url, created_by, updated_by)
+    // The copy starts as a Draft at version 1, whatever the original's status.
+    const [row] = await sql`
+      INSERT INTO builds (name, build_type, brand, content, thumbnail_url, created_by, updated_by)
       VALUES (
         ${`${build.name} (Copy)`},
         ${build.build_type},
-        ${build.content},
+        ${build.brand},
+        ${jsonb(build.content)}::jsonb,
         ${build.thumbnail_url},
         ${user.id},
         ${user.id}
       )
-      RETURNING id, name;
+      RETURNING id, name
     `;
-
-    return result[0] as { id: string; name: string };
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Failed to duplicate build: ${message}`);
-    error(500, `Failed to duplicate build: ${message}`);
-  }
+    await syncUsages(row.id, build.content);
+    return row as { id: string; name: string };
+  });
 });
 
-export const getTemplates = query(async () => {
-  requireAuth();
-  return await sql`
-    SELECT
-      id,
-      name,
-      description,
-      build_type,
-      content,
-      thumbnail_url,
-      created_at,
-      updated_at
-    FROM templates
-    ORDER BY created_at DESC
-  ` as TemplateResult[];
-});
-
-export const createTemplate = command(createTemplateSchema, async ({ name, description, buildType, content, thumbnailUrl }) => {
-  const user = requireAuth();
-  try {
-    const result = await sql`
-      INSERT INTO templates (name, description, build_type, content, thumbnail_url, created_by, updated_by)
-      VALUES (${name}, ${description ?? null}, ${buildType}, ${content}, ${thumbnailUrl}, ${user.id}, ${user.id})
-      RETURNING id, name;
-    `;
-    return result[0] as { id: string; name: string };
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Failed to create template: ${message}`);
-    error(500, `Failed to create template: ${message}`);
-  }
-});
-
-export const updateTemplate = command(updateTemplateSchema, async ({ id, name, description, buildType, content, thumbnailUrl }) => {
-  const user = requireAuth();
-  try {
-    const result = await sql`
-      UPDATE templates
-      SET
-        name = COALESCE(${name}, name),
-        description = COALESCE(${description}, description),
-        build_type = COALESCE(${buildType}, build_type),
-        content = COALESCE(${content}, content),
-        thumbnail_url = COALESCE(${thumbnailUrl}, thumbnail_url),
-        updated_by = ${user.id},
-        updated_at = NOW()
-      WHERE id = ${id} AND created_by = ${user.id}
-      RETURNING *;
-    `;
-    if (result.length === 0) error(404, "Template not found or unauthorized");
-    return result[0];
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Failed to update template: ${message}`);
-    error(500, `Failed to update template: ${message}`);
-  }
-});
-
-export const deleteTemplate = command(deleteTemplateSchema, async ({ id }) => {
-  const user = requireAuth();
-  try {
-    const result = await sql`DELETE FROM templates WHERE id = ${id} AND created_by = ${user.id} RETURNING *`;
-    if (result.length === 0) error(404, "Template not found or unauthorized");
-    return { success: true };
-  } catch (err) {
-    if (isHttpError(err)) throw err;
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`Failed to delete template: ${message}`);
-    error(500, `Failed to delete template: ${message}`);
-  }
-});
-
-export const acquireLock = command(lockBuildSchema, async ({ id }) => {
-  const user = requireAuth();
-  const result = await sql`
-    UPDATE builds
-    SET locked_by = ${user.id}, locked_at = NOW()
-    WHERE id = ${id}
-      AND (
-        locked_by IS NULL
-        OR locked_by = ${user.id}
-        OR locked_at < NOW() - (${LOCK_STALE_INTERVAL})::interval
-      )
-    RETURNING id, locked_by, locked_at
-  `;
-  if (result.length === 0) {
-    const existing = await sql`
-      SELECT u.name AS locked_by_name
-      FROM builds b
-      LEFT JOIN "user" u ON b.locked_by = u.id
-      WHERE b.id = ${id}
-    `;
-    if (existing.length === 0) error(404, "Build not found");
-    error(423, `Build is locked by ${existing[0].locked_by_name ?? "another user"}`);
-  }
-  return result[0];
-});
-
-export const releaseLock = command(lockBuildSchema, async ({ id }) => {
-  const user = requireAuth();
-  await sql`
-    UPDATE builds SET locked_by = NULL, locked_at = NULL
-    WHERE id = ${id} AND locked_by = ${user.id}
-  `;
-  return { success: true };
-});
-
-export const refreshLock = command(lockBuildSchema, async ({ id }) => {
-  const user = requireAuth();
-  await sql`
-    UPDATE builds SET locked_at = NOW()
-    WHERE id = ${id} AND locked_by = ${user.id}
-  `;
-  return { success: true };
-});
-
-export const uploadThumbnail = command(uploadThumbnailSchema, async ({ base64, buildId, folder }) => {
-  const response = await fetch(base64);
-  const blob = await response.blob();
-  const publicId = `${folder}/${buildId}`;
-  const url = await uploadToCloudinary(blob, publicId);
-  return { url };
-});
+export const uploadThumbnail = command(
+  uploadThumbnailSchema,
+  async ({ base64, buildId, folder }) => {
+    // This had no sign-in check before. Saving a thumbnail goes with editing a build.
+    requireCan("edit");
+    const response = await fetch(base64);
+    const blob = await response.blob();
+    const publicId = `${folder}/${buildId}`;
+    const url = await uploadToCloudinary(blob, publicId);
+    return { url };
+  },
+);

@@ -2,8 +2,8 @@ import { betterAuth } from "better-auth";
 import { sveltekitCookies } from "better-auth/svelte-kit";
 import { getRequestEvent } from "$app/server";
 import { Pool } from "@neondatabase/serverless";
-import { DATABASE_URL, BETTER_AUTH_URL, BETTER_AUTH_SECRET } from "$env/static/private";
-import { sendResetEmail } from "$lib/server/email";
+import { DATABASE_URL, BETTER_AUTH_URL, BETTER_AUTH_SECRET } from "$app/env/private";
+import { sendResetEmail } from "#lib/server/email.ts";
 
 const pool = new Pool({
   connectionString: DATABASE_URL,
@@ -24,6 +24,14 @@ export const auth = betterAuth({
   secret: BETTER_AUTH_SECRET,
   baseURL: BETTER_AUTH_URL,
   database: pool,
+  user: {
+    additionalFields: {
+      // Set in the database or on the Users page, never by the person signing up (input: false).
+      // New accounts start as pending until an admin approves them.
+      role: { type: "string", required: false, defaultValue: "viewer", input: false },
+      status: { type: "string", required: false, defaultValue: "pending", input: false },
+    },
+  },
   emailAndPassword: {
     enabled: true,
     sendResetPassword: async ({ user, url }) => {

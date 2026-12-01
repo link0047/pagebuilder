@@ -33,6 +33,17 @@
     required?: boolean;
     /** Id for the control. Generated when omitted. */
     id?: string;
+    /**
+     * Anything to show on the label row before the label: an icon, a chip, a button.
+     * Field only places it. It is not part of the label, so give interactive content
+     * its own accessible name and mark decorative content `aria-hidden`.
+     */
+    labelLeading?: Snippet;
+    /**
+     * Anything to show on the label row after the label, aligned to the end: a chip,
+     * text, a button. Same rules as `labelLeading`.
+     */
+    labelTrailing?: Snippet;
     control: Snippet<[FieldControlProps]>;
   };
 
@@ -49,6 +60,8 @@
     invalid,
     required = false,
     id = generatedId,
+    labelLeading,
+    labelTrailing,
     control,
     class: className,
     ...restProps
@@ -69,6 +82,19 @@
   );
 </script>
 
+{#snippet labelElement()}
+  <label
+    id={labelId}
+    for={id}
+    class={["wcag-ui-field__label", hideLabel && "wcag-ui-field__label--hidden"]}
+  >
+    {label}
+    {#if required}
+      <span class="wcag-ui-field__required" aria-hidden="true">*</span>
+    {/if}
+  </label>
+{/snippet}
+
 <div
   {...restProps}
   class={["wcag-ui-field", className]}
@@ -76,17 +102,21 @@
   data-label-align={effectivePosition === "left" ? labelAlign : undefined}
   data-invalid={isInvalid || undefined}
 >
-  {#if renderLabel}
-    <label
-      id={labelId}
-      for={id}
-      class={["wcag-ui-field__label", hideLabel && "wcag-ui-field__label--hidden"]}
-    >
-      {label}
-      {#if required}
-        <span class="wcag-ui-field__required" aria-hidden="true">*</span>
+  <!-- Without leading or trailing content the label stays a direct grid child, exactly as before. -->
+  {#if labelLeading || labelTrailing}
+    <div class="wcag-ui-field__header">
+      {#if labelLeading}
+        <div class="wcag-ui-field__leading">{@render labelLeading()}</div>
       {/if}
-    </label>
+      {#if renderLabel}
+        {@render labelElement()}
+      {/if}
+      {#if labelTrailing}
+        <div class="wcag-ui-field__trailing">{@render labelTrailing()}</div>
+      {/if}
+    </div>
+  {:else if renderLabel}
+    {@render labelElement()}
   {/if}
 
   <div class="wcag-ui-field__control">
@@ -116,12 +146,22 @@
 </div>
 
 <style>
+  /*
+    Optional variables, read with a fallback below rather than declared here so they
+    can also be set from an ancestor (e.g. a section that restyles every field in it):
+      --wcag-ui-field-label-font-weight   label weight; labels inherit when unset
+      --wcag-ui-field-header-min-height   label row height when leading or trailing content is
+                                          present; set it to that content's height so the row
+                                          doesn't jump
+  */
+
   /* ── Variables ── */
   .wcag-ui-field {
     --wcag-ui-field-font-family: var(--wcag-ui-font-family, system-ui, sans-serif);
     --wcag-ui-field-color: #212121;
     --wcag-ui-field-gap: .25rem;
     --wcag-ui-field-column-gap: 1rem;
+    --wcag-ui-field-header-gap: .5rem;
 
     --wcag-ui-field-label-color: #212121;
     --wcag-ui-field-label-font-size: .875rem;
@@ -148,8 +188,34 @@
   .wcag-ui-field__label {
     width: fit-content;
     font-size: var(--wcag-ui-field-label-font-size);
+    font-weight: var(--wcag-ui-field-label-font-weight, inherit);
     line-height: var(--wcag-ui-field-label-line-height);
     color: var(--wcag-ui-field-label-color);
+  }
+
+  .wcag-ui-field__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--wcag-ui-field-header-gap);
+    min-width: 0;
+    min-height: var(--wcag-ui-field-header-min-height, 0);
+  }
+
+  .wcag-ui-field__header > .wcag-ui-field__label {
+    min-width: 0;
+  }
+
+  .wcag-ui-field__leading,
+  .wcag-ui-field__trailing {
+    flex: none;
+    display: flex;
+    align-items: center;
+  }
+
+  /* margin-inline-start keeps the trailing content at the end even when the label is visually hidden */
+  .wcag-ui-field__trailing {
+    margin-inline-start: auto;
   }
 
   .wcag-ui-field__required {
@@ -188,11 +254,11 @@
   }
 
   /* Lines the label up with the first line of text in a textarea */
-  .wcag-ui-field[data-label-align="start"] > .wcag-ui-field__label {
+  .wcag-ui-field[data-label-align="start"] > :is(.wcag-ui-field__label, .wcag-ui-field__header) {
     padding-block-start: var(--wcag-ui-field-label-start-offset);
   }
 
-  .wcag-ui-field[data-label-position="left"] > .wcag-ui-field__label {
+  .wcag-ui-field[data-label-position="left"] > :is(.wcag-ui-field__label, .wcag-ui-field__header) {
     grid-column: 1;
     grid-row: 1;
   }

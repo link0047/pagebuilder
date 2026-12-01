@@ -4,10 +4,9 @@
   import { getSegmentedContext } from "./segmented-context";
 
   export type Props = Omit<HTMLInputAttributes, "type" | "value" | "checked" | "group" | "size" | "name" | "required"> & {
-    /** The segment's label. */
     children?: Snippet;
-    /** What the control's `value` holds when this segment is chosen. */
     value: string;
+    ref?: HTMLLabelElement;
   };
 
   const generatedId = $props.id();
@@ -19,6 +18,7 @@
     id: idProp,
     class: className,
     onchange,
+    ref = $bindable(),
     ...restProps
   }: Props = $props();
 
@@ -35,7 +35,12 @@
   }
 </script>
 
-<label class={["wcag-ui-segmented-button", className]} for={id} data-disabled={isDisabled || undefined}>
+<label
+  bind:this={ref}
+  class={["wcag-ui-segmented-button", className]}
+  for={id}
+  data-disabled={isDisabled || undefined}
+>
   <input
     {...restProps}
     {id}
@@ -135,7 +140,7 @@
   /* ── Variants ── */
   /* Variant classes live on the control, so match through it */
   :global(.wcag-ui-segmented--outlined) .wcag-ui-segmented-button:global(+ .wcag-ui-segmented-button) {
-    border-inline-start: var(--wcag-ui-segmented-border-width) solid var(--wcag-ui-segmented-border-color);
+    border-inline-start: var(--wcag-ui-segmented-divider-width, var(--wcag-ui-segmented-border-width)) solid var(--wcag-ui-segmented-border-color);
   }
 
   :global(.wcag-ui-segmented--outlined) .wcag-ui-segmented-button__check {
@@ -161,6 +166,12 @@
 
   .wcag-ui-segmented-button__input:active + .wcag-ui-segmented-button__face::after {
     opacity: var(--wcag-ui-segmented-wash-pressed);
+  }
+
+  /* On a filled control the selected segment is white, and a hover wash would turn it the track's grey,
+     so it would look unselected. The selected segment is already the raised one, so hover leaves it alone. */
+  :global(.wcag-ui-segmented--filled) .wcag-ui-segmented-button__input:checked:hover:not(:active) + .wcag-ui-segmented-button__face::after {
+    opacity: 0;
   }
 
   .wcag-ui-segmented-button__input:checked + .wcag-ui-segmented-button__face {

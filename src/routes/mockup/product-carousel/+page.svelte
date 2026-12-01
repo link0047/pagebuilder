@@ -1,6 +1,6 @@
 <script lang="ts">
-	import CollectionBlock from "$lib/components/CollectionBlock.svelte";
-	import CollectionBlockItem from "$lib/components/CollectionBlockItem.svelte";
+	import CollectionBlock from "#lib/components/CollectionBlock.svelte";
+	import CollectionBlockItem from "#lib/components/CollectionBlockItem.svelte";
 
 	const products = [{
 		"href": "#<product-url>",

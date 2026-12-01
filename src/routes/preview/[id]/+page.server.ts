@@ -1,4 +1,4 @@
-import { sql } from "$lib/server/database";
+import { sql } from "#lib/server/database/index.js";
 import { error } from "@sveltejs/kit";
 
 export async function load({ params }) {

@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import Textfield from "../wcag-ui/Textfield.svelte";
-  import Icon from "../wcag-ui/Icon.svelte";
-  import { isSafeUrl, LINK_PROTOCOLS } from "$lib/utils/url";
+  import Textfield from "#lib/components/wcag-ui/Textfield.svelte";
+  import Icon from "#lib/components/wcag-ui/Icon.svelte";
+  import { isSafeUrl, LINK_PROTOCOLS } from "#lib/utils/url.js";
 
   type Props = {
     label?: string;
@@ -112,12 +112,13 @@
   }
 </script>
 
-<div class="url-field" data-status={status}>
+<div class="app-url-field" data-status={status}>
   <Textfield
     {label}
     {hideLabel}
     {placeholder}
     {description}
+    shape="curved"
     type={allowRelative ? "text" : "url"}
     passThroughSides="leading"
     value={draft}
@@ -136,21 +137,39 @@
 </div>
 
 <style>
-  .url-field {
-    display: flex;
-    flex-flow: column nowrap;
-    gap: 0.5rem;
-
-    /* The leading icon takes its color from the textfield's label token. */
-    --wcag-ui-textfield-icon-size: 0.875rem;
-    --wcag-ui-icon-fill: #8a8a8a;
-    --wcag-ui-textfield-label-color: #8a8a8a;
-    --wcag-ui-textfield-input-bg-color: #f7f7f7;
-    --wcag-ui-textfield-input-border-color: #ebebeb;
+  /* ── Variables ── */
+  .app-url-field {
+    --app-url-field-gap: .5rem;
+    --app-url-field-label-gap: .375rem;
+    --app-url-field-label-font-weight: 600;
+    --app-url-field-icon-color: #8a8a8a;
+    --app-url-field-label-color: #8a8a8a;
+    --app-url-field-valid-color: #2680eb;
+    --app-url-field-input-border-color: #c9cdd2;
   }
 
-  .url-field[data-status="valid"] {
-    --wcag-ui-icon-fill: #2680eb;
-    --wcag-ui-textfield-label-color: #2680eb;
+  /* ── Base ── */
+  .app-url-field {
+    display: flex;
+    flex-flow: column nowrap;
+    gap: var(--app-url-field-gap);
+
+    /* The leading icon takes its color from the textfield's label token. */
+    --wcag-ui-textfield-icon-size: .875rem;
+    --wcag-ui-icon-fill: var(--app-url-field-icon-color);
+    --wcag-ui-textfield-label-color: var(--app-url-field-label-color);
+    --wcag-ui-textfield-input-border-color: var(--app-url-field-input-border-color);
+    --wcag-ui-field-label-font-weight: var(--app-url-field-label-font-weight);
+  }
+
+  /* Field declares its gap on its own element, so an ancestor can't set it. Child combinator keeps it off the Checkbox. */
+  .app-url-field > :global(.wcag-ui-field) {
+    --wcag-ui-field-gap: var(--app-url-field-label-gap);
+  }
+
+  /* ── States ── */
+  .app-url-field[data-status="valid"] {
+    --app-url-field-icon-color: var(--app-url-field-valid-color);
+    --app-url-field-label-color: var(--app-url-field-valid-color);
   }
 </style>

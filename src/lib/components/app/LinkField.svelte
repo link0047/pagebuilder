@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import UrlField from "./UrlField.svelte";
-  import Checkbox from "../wcag-ui/Checkbox.svelte";
+  import Checkbox from "#lib/components/wcag-ui/Checkbox.svelte";
 
   type Props = {
     label?: string;
@@ -15,6 +15,8 @@
     description?: string;
     value?: LinkValue;
     onUpdate?: (value: LinkValue) => void;
+    /** Show the "Open in a new tab" box. Turn off where only the href is stored. Defaults true. */
+    showExternal?: boolean;
   };
 
   let {
@@ -26,6 +28,7 @@
     // `onUpdate` back into `value`.
     value = $bindable({}),
     onUpdate,
+    showExternal = true,
   }: Props = $props();
 
   const href = $derived(value?.href ?? "");
@@ -58,7 +61,7 @@
   onUpdate={handleHref}
 >
   <!-- Only meaningful once there's a link to open. -->
-  {#if href}
+  {#if href && showExternal}
     <Checkbox size="xs" checked={external} onchange={handleExternal}>
       Open in a new tab
     </Checkbox>

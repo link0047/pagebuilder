@@ -1,14 +1,7 @@
-import { dev } from "$app/environment";
+import { dev } from "$app/env";
 
-export type SecurityHeader = {
-  name: string;
-  value: string;
-};
-
-export type SecurityConfig = {
-  headers: SecurityHeader[];
-  verbose?: boolean;
-};
+export type SecurityHeader = { name: string; value: string };
+export type SecurityConfig = { headers: SecurityHeader[]; verbose?: boolean };
 
 const base: SecurityHeader[] = [
   { name: "X-Content-Type-Options", value: "nosniff" },

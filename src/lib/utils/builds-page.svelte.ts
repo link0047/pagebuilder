@@ -1,4 +1,4 @@
-import type { BuildListItem } from "$lib/api/builds.remote";
+import type { BuildListItem } from "#lib/api/builds.remote.js";
 import { isRedirect, isHttpError } from "@sveltejs/kit";
 
 export type Cursor = { created_at: string; id: string };

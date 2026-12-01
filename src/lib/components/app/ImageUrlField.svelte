@@ -1,6 +1,6 @@
 <script lang="ts">
   import UrlField from "./UrlField.svelte";
-  import { IMAGE_PROTOCOLS } from "$lib/utils/url";
+  import { IMAGE_PROTOCOLS } from "#lib/utils/url.js";
 
   type Props = {
     label?: string;

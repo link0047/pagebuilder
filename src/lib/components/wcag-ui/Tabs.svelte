@@ -41,15 +41,37 @@
   }), idPrefix);
 </script>
 
-<div {...restProps} class={["wcag-ui-tabs", className]}>
+<div
+  {...restProps}
+  class={["wcag-ui-tabs", shape !== "default" && `wcag-ui-tabs--shape-${shape}`, className]}
+>
   {@render children?.()}
 </div>
 
 <style>
+  /* ── Variables ── */
+  :root {
+    /* Corner radius of the enclosed tab list and of the outlined panel */
+    --wcag-ui-tabs-container-radius: .5rem;
+    --wcag-ui-tabs-panel-radius: .5rem;
+  }
+
   /* ── Base ── */
   .wcag-ui-tabs {
     display: flex;
     flex-flow: column nowrap;
     gap: 0;
+  }
+
+  /* ── Shapes ── */
+  /* The shape also rounds the containers, so the tabs stay concentric with them */
+  .wcag-ui-tabs--shape-square {
+    --wcag-ui-tabs-container-radius: 0;
+    --wcag-ui-tabs-panel-radius: 0;
+  }
+
+  .wcag-ui-tabs--shape-pill {
+    --wcag-ui-tabs-container-radius: 9999px;
+    --wcag-ui-tabs-panel-radius: 1rem;
   }
 </style>

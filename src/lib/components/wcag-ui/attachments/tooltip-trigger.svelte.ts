@@ -14,7 +14,7 @@ export type TooltipTriggerOptions = {
  * closes it on leave and blur, and keeps `aria-describedby` pointing at it.
  *
  * Follows WCAG 1.4.13: the tooltip stays while the pointer is over it, and Escape
- * (handled by `floating`) dismisses it without moving the pointer or focus.
+ * (handled by `floating`) dismisses it without moving the pointer or focus. Clicking the trigger closes it too.
  * Touch doesn't open it.
  */
 export function tooltipTrigger(options: TooltipTriggerOptions): Attachment<HTMLElement> {
@@ -52,6 +52,13 @@ export function tooltipTrigger(options: TooltipTriggerOptions): Attachment<HTMLE
 
     anchor.addEventListener("pointerleave", (event) => {
       if (event.pointerType !== "touch") closeSoon();
+    }, { signal });
+
+    // Activating the trigger answers what the tooltip was for, and what it opens (a menu, a popover) would sit under it.
+    // It stays closed until the pointer leaves and comes back, or keyboard focus returns.
+    anchor.addEventListener("click", () => {
+      cancelClose();
+      options.setOpen(false);
     }, { signal });
 
     anchor.addEventListener("focusin", (event) => {

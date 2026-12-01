@@ -41,6 +41,10 @@ class TabState {
     return this.#fallbackValue;
   }
 
+  get isFirstTabSelected(): boolean {
+    return this.#tabs.length > 0 && this.#tabs[0].value === this.selectedTabValue;
+  }
+
   isTabSelected(tabValue: string): boolean {
     return this.selectedTabValue === tabValue;
   }

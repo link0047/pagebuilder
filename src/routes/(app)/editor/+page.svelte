@@ -1,46 +1,85 @@
 <script lang="ts">
-  import type { BuildType } from "$lib/components/types";
-
-  import { onDestroy, getContext } from "svelte";
-  import Button from "$lib/components/Button.svelte";
-  import Icon from "$lib/components/Icon.svelte";
-  import Menu from "$lib/components/Menu.svelte";
-  import MenuItem from "$lib/components/MenuItem.svelte";
-  import PageStructure from "$lib/components/PageStructure.svelte";
-  import { getAppState } from "$lib/components/app-state.svelte";
-  import { sectionConfigs } from "$lib/components/component-registry";
-  import AppSidebarHeader from "$lib/components/AppSidebarHeader.svelte";
-  import ScrollableArea from "$lib/components/ScrollableArea.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import Select from "$lib/components/Select.svelte";
-  import Separator from "$lib/components/Separator.svelte";
-  import Tree from "$lib/components/Tree.svelte";
-  import TreeItem from "$lib/components/TreeItem.svelte";
-  import PageStructureItem from "$lib/components/PageStructureItem.svelte";
+  import { onDestroy, getContext, tick } from "svelte";
+  import Button from "#lib/components/wcag-ui/Button.svelte";
+  import Icon from "#lib/components/wcag-ui/Icon.svelte";
+  import AppSidebarHeader from "#lib/components/app/AppSidebarHeader.svelte";
+  import PageStructure from "#lib/components/app/PageStructure.svelte";
+  import SectionPicker from "#lib/components/app/SectionPicker.svelte";
+  import type { InsertOption, SectionInfo } from "#lib/components/app/section-types.ts";
+  import { addSection as insertSection } from "#lib/components/app/add-section.ts";
+  import { getAppState } from "#lib/components/app/app-state.svelte.ts";
+  import { sectionConfigs } from "#lib/components/app/component-registry.ts";
+  import ScrollableArea from "#lib/components/wcag-ui/ScrollableArea.svelte";
 
   const appState = getAppState();
 
-  let addSectionButtonRef = $state<HTMLButtonElement>();
   const sendToPreview = getContext<(type: string, data?: Record<string, unknown>) => void>("sendToPreview");
+  // Shared with the editor layout, which also opens the picker from the empty preview.
+  const picker = getContext<{ open: boolean; index: number | null }>("sectionPicker");
 
-  function addSection(name: string) {
-    const config = sectionConfigs.find((s) => s.name === name);
-    if (!config || config.disabled) return;
+  const sections: SectionInfo[] = sectionConfigs;
 
-    appState.insertComponent({
-      type: "component",
-      name: config.name,
-      props: config.defaultProps,
-      data: config.defaultData ?? {},
-      meta: { label: config.label, ...config.defaultMeta },
-      children: config.defaultChildren,
-    });
+  let addSectionButtonRef = $state<HTMLButtonElement | null>(null);
+  let insertIndex = $state(0);
+
+  const shownTree = $derived(appState.versionPreview?.tree ?? appState.pageTree);
+  const topLevel = $derived(shownTree.children);
+  const isEmpty = $derived(topLevel.length === 0);
+
+  const insertOptions = $derived<InsertOption[]>([
+    ...(topLevel.length > 0 ? [{ index: 0, label: "at the top" }] : []),
+    ...topLevel.map((child, i) => ({
+      index: i + 1,
+      label: i === topLevel.length - 1 ? `at the end, after ${labelOf(child)}` : `after ${labelOf(child)}`,
+    })),
+    ...(topLevel.length === 0 ? [{ index: 0, label: "at the top" }] : []),
+  ]);
+
+  function labelOf(node: (typeof topLevel)[number]): string {
+    // Children of the root can be typed as any tree node, so narrow to a component first.
+    return node.type === "component" ? (node.meta?.label ?? node.name) : "section";
   }
 
+  // Opening the picker (from here or from the empty preview) starts at the selected
+  // section's position, or at the end when nothing is selected.
+  let wasOpen = false;
+  $effect(() => {
+    const open = picker.open;
+    const requested = picker.index;
+    if (open && requested !== null) {
+      // Opened from a plus button in the preview: insert exactly there
+      insertIndex = Math.min(requested, topLevel.length);
+      picker.index = null;
+    } else if (open && !wasOpen) {
+      const selectedTop = appState.selectedComponentPath?.[0];
+      insertIndex = selectedTop !== undefined ? selectedTop + 1 : topLevel.length;
+    }
+    wasOpen = open;
+  });
+
+  function openPicker() {
+    picker.open = true;
+  }
+
+  async function closePicker() {
+    picker.open = false;
+    // Put focus back where the person was.
+    await tick();
+    addSectionButtonRef?.focus();
+  }
+
+  function addSection(name: string, index: number) {
+    // Back to the page structure, with the new section selected so its properties panel opens.
+    if (insertSection(appState, name, index)) picker.open = false;
+  }
+
+  // Leaving the editor tab does not close the build. The app layout keeps the build, its unsaved edits, the
+  // auto-save and the lock heartbeat alive, so the Editor tab brings you back to it. Only the Exit button
+  // (handleExit in the app layout) clears it and releases the lock.
   onDestroy(() => {
+    picker.open = false;
     sendToPreview("preview-select", { path: null });
     sendToPreview("preview-hover", { path: null });
-    appState.clearBuild();
   });
 </script>
 
@@ -48,60 +87,124 @@
   <title>Editor - Page Builder</title>
 </svelte:head>
 
-<AppSidebarHeader title="Page Structure">
-  <Select
-    label="type"
-    labelPosition="notched"
-    size="sm"
-    value={appState.buildType}
-    disabled={!!appState.currentBuildId}
-    onchange={(event: Event) => appState.setBuildType((event.target as HTMLSelectElement).value as BuildType)}
-  >
-    <option value="homepage">Homepage</option>
-  </Select>
-</AppSidebarHeader>
+{#if picker.open && !appState.isReadOnly}
+  <SectionPicker {sections} {insertOptions} bind:insertIndex onpick={addSection} onclose={closePicker} />
+{:else}
+  <AppSidebarHeader title="Page structure">
+    {#snippet action()}
+      {#if appState.isReadOnly}
+        <!-- Placeholder: there is no comments feature yet. -->
+        <Button variant="outlined" color="neutral" size="sm" disabled title="Coming soon">
+          <Icon size="1rem">
+            <path d="M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M20,16H5.17L4,17.17V4H20V16Z" />
+          </Icon>
+          Comments
+        </Button>
+      {:else if isEmpty}
+        <Button variant="outlined" color="neutral" size="sm" onclick={() => appState.editSection("page")}>
+          Page settings
+        </Button>
+      {/if}
+    {/snippet}
+  </AppSidebarHeader>
 
-<ScrollableArea>
-  <div class="panel-content">
-    {#if appState.pageTree.children.length === 0}
-      <EmptyState
-        title="No sections yet"
-        description={`Click "Add Section" to get started`}
-      >
-        {#snippet icon()}
-          <path d="M3 21H11V13H3M5 15H9V19H5M3 11H11V3H3M5 5H9V9H5M13 3V11H21V3M19 9H15V5H19M18 16H21V18H18V21H16V18H13V16H16V13H18Z" />
-        {/snippet}
-      </EmptyState>
+  <ScrollableArea>
+    <div class="app-editor-panel__content">
+      {#if isEmpty && appState.isReadOnly}
+        <div class="app-editor-panel__empty">
+          <h3 class="app-editor-panel__empty-title">No sections yet</h3>
+          <p class="app-editor-panel__empty-text">Sections show up here as they are added.</p>
+        </div>
+      {:else if isEmpty}
+        <div class="app-editor-panel__empty">
+          <div class="app-editor-panel__empty-icon" aria-hidden="true">
+            <Icon size="1.5rem"><use href="#logo" /></Icon>
+          </div>
+          <h3 class="app-editor-panel__empty-title">No sections yet</h3>
+          <p class="app-editor-panel__empty-text">
+            Add a section to start building. Sections show up here in the order they appear on the page.
+          </p>
+          <Button color="primary" onclick={openPicker}>
+            <Icon size="1rem"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" /></Icon>
+            Add section
+          </Button>
+          <Button variant="ghost" color="primary" size="sm" disabled title="Coming soon">
+            <Icon size="1rem"><use href="#library" /></Icon>
+            Insert from the library
+          </Button>
+        </div>
+      {:else}
+        <PageStructure pageTree={shownTree} />
+      {/if}
+    </div>
+  </ScrollableArea>
+
+  <div class="app-editor-panel__footer">
+    {#if appState.isReadOnly}
+      <p class="app-editor-panel__footer-note">Add Section is off while you are viewing.</p>
     {:else}
-      <PageStructure pageTree={appState.pageTree} />
+      <Button variant="outlined" color="primary" bind:ref={addSectionButtonRef} fullWidth onclick={openPicker}>
+        <Icon size="1rem"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" /></Icon>
+        Add section
+      </Button>
     {/if}
-
-    <Button color="primary" variant="ghost" bind:ref={addSectionButtonRef} fullWidth>
-      <Icon>
-        <path d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z" />
-      </Icon>
-      Add Section
-    </Button>
   </div>
-</ScrollableArea>
-
-<Menu placement="right-end" anchor={addSectionButtonRef}>
-  {#each sectionConfigs as section}
-    <MenuItem
-      onclick={() => addSection(section.name)}
-      disabled={section.disabled}
-    >
-      {section.label}
-    </MenuItem>
-  {/each}
-</Menu>
+{/if}
 
 <style>
-  .panel-content {
+  .app-editor-panel__content {
     display: flex;
     flex-direction: column;
     padding-block: .25rem 1rem;
     padding-inline: 0.5rem;
     gap: 1rem;
+  }
+
+  .app-editor-panel__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .5rem;
+    padding: 2rem .75rem 1rem;
+    text-align: center;
+  }
+
+  .app-editor-panel__empty-icon {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: .75rem;
+    background-color: #e4eaf7;
+    color: #2a508f;
+  }
+
+  .app-editor-panel__empty-title {
+    margin: .5rem 0 0;
+    font-size: .875rem;
+    font-weight: 700;
+  }
+
+  .app-editor-panel__empty-text {
+    margin: 0 0 .5rem;
+    font-size: .75rem;
+    line-height: 1.35;
+    color: #5b6070;
+  }
+
+  /* Pinned to the bottom of the panel, dashed so it reads as "add another". */
+  .app-editor-panel__footer {
+    padding: .75rem;
+    border-block-start: 1px solid #e3e5ea;
+  }
+
+  .app-editor-panel__footer :global(button) {
+    border-style: dashed;
+  }
+
+  .app-editor-panel__footer-note {
+    margin: 0;
+    font-size: .8125rem;
+    color: #5b6070;
   }
 </style>

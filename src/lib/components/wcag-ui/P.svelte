@@ -8,6 +8,8 @@
   type Leading = "tight" | "normal" | "relaxed";
   type Alignment = "left" | "center" | "right";
   type Whitespace = "normal" | "pre" | "nowrap";
+  /** How lines break. balance evens line lengths (short text), pretty avoids a lone last word, stable keeps lines from reflowing while editing. */
+  export type TextWrap = "wrap" | "nowrap" | "balance" | "pretty" | "stable";
 
   export type Props = HTMLAttributes<HTMLParagraphElement> & {
     size?: Size | (string & {});
@@ -16,6 +18,7 @@
     alignment?: Alignment;
     color?: string;
     whitespace?: Whitespace;
+    textWrap?: TextWrap;
     children?: Snippet;
   };
 
@@ -26,6 +29,7 @@
     alignment = "left",
     color,
     whitespace = "normal",
+    textWrap = "wrap",
     children,
     class: className,
     ...restProps
@@ -49,6 +53,7 @@
   style:--wcag-ui-p-font-size={rawValue(size, sizeNames)}
   style:--wcag-ui-p-font-weight={rawValue(weight, weightNames)}
   style:--wcag-ui-p-color={color}
+  style:--wcag-ui-p-text-wrap={textWrap}
 >
   {@render children?.()}
 </p>
@@ -62,6 +67,7 @@
     --wcag-ui-p-line-height: 1.5;
     --wcag-ui-p-letter-spacing: 0.00938em;
     --wcag-ui-p-color: inherit;
+    --wcag-ui-p-text-wrap: wrap;
   }
 
   /* ── Base ── */
@@ -74,6 +80,7 @@
     font-size: var(--wcag-ui-p-font-size);
     line-height: var(--wcag-ui-p-line-height);
     letter-spacing: var(--wcag-ui-p-letter-spacing);
+    text-wrap: var(--wcag-ui-p-text-wrap);
   }
 
   /* ── Variants ── */

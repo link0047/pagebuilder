@@ -1,40 +1,97 @@
 import type { RequestHandler } from "./$types";
-import type { RootNode, ComponentNode } from "$lib/components/types";
+import type { RootNode, ComponentNode } from "#lib/components/types.ts";
 
-import previewStylesCSS from "$styles/generated/preview-styles.css?raw";
+import componentStyles from "#styles/generated/component-styles.json";
 import { error, json } from "@sveltejs/kit";
 import { render } from "svelte/server";
 import { minify } from "html-minifier-terser";
 import { PurgeCSS } from "purgecss";
 import { parse } from "node-html-parser";
-import { attempt } from "$lib/utils/attempt";
-import PageDocument from "$lib/components/PageDocument.svelte";
-
-const WEB_COMPONENT_SCRIPTS = [
-  "wcag-ui-carousel.min.js",
-  "wcag-ui-carousel-item.min.js"
-].map((script) => `/static/js/${script}`);
+import { attempt } from "#lib/utils/attempt.js";
+import { sanitizeUrls } from "#lib/utils/url.ts";
+import { BRAND_ORIGINS, resolveBrand, stripBrandUrls } from "#lib/utils/brand-urls.ts";
+import PageDocument from "#lib/components/app/PageDocument.svelte";
+// Plain script, inlined into the export when a hero video has a pause button
+import heroVideoControls from "#lib/components/web-components/hero-video-controls.js?raw";
 
 /**
- * Comprehensive cleanup function for generated HTML
- * - Removes Svelte scoped classes (s-<hash>)
- * - Removes empty class attributes
- * - Cleans up multiple spaces
- * - Removes Svelte event handlers (onload/onerror)
- * - Normalizes whitespace between elements
+ * What scripts/extract-css.js writes: the CSS of every file that has any, in cascade order, and which files
+ * each component (and the page around them) needs.
+ */
+type ComponentStyles = {
+  order: string[];
+  files: Record<string, string>;
+  shell: string[];
+  components: Record<string, string[]>;
+};
+
+const styles = componentStyles as ComponentStyles;
+const ORDER = new Map(styles.order.map((file, index) => [file, index]));
+
+// The carousel scripts are served by the brand's own site, which depends on the brand being exported.
+const WEB_COMPONENT_SCRIPTS = ["wcag-ui-carousel.js", "wcag-ui-carousel-item.js"];
+// A hero set to video needs the video player, and its pause button needs the progress control
+const VIDEO_SCRIPTS = ["wcag-ui-video.js"];
+const PAUSE_CONTROL_SCRIPTS = ["wcag-ui-progresscontrol.js"];
+
+/** What the page's heroes need: whether any plays a video, and whether any of those has a pause button. */
+function heroVideoUse(node: RootNode | ComponentNode): { video: boolean; pause: boolean } {
+  const use = { video: false, pause: false };
+
+  function walk(n: RootNode | ComponentNode) {
+    if (n.type === "component" && n.name === "Hero") {
+      const props = (n.props ?? {}) as { mediaType?: unknown; pauseControl?: { enabled?: unknown } };
+      if (props.mediaType === "video") {
+        use.video = true;
+        if (props.pauseControl?.enabled === true) use.pause = true;
+      }
+    }
+    // The block sections (editorial, collection, recommendation) can have a video banner too
+    if (n.type === "component") {
+      const hero = ((n.props ?? {}) as { hero?: { mediaType?: unknown; pauseControl?: { enabled?: unknown } } }).hero;
+      if (hero?.mediaType === "video") {
+        use.video = true;
+        // On unless switched off, like the banner itself
+        if (hero.pauseControl?.enabled !== false) use.pause = true;
+      }
+    }
+    for (const child of n.children ?? []) walk(child);
+  }
+
+  walk(node);
+  return use;
+}
+
+/**
+ * Drop the rules for variants a page doesn't use (colors, sizes, shapes) with PurgeCSS. Off by default.
  *
- * @param {string} html - The HTML string to clean
- * @returns {string} Cleaned HTML string
+ * The old export put the stylesheet into the content PurgeCSS scans, so every class name in it counted as
+ * used and nothing was ever removed. Turning this on is a real change: compare an exported page before and
+ * after, because a class added by script after load (a carousel's state classes, say) is not in the HTML
+ * and would be purged. The per-component selection already removes whole components that aren't used.
+ */
+const PURGE_UNUSED = false;
+
+// Svelte's scope class: "svelte-" or "s-" and a short hash, matched as a whole class name only
+const SCOPE_CLASS = /^(?:svelte|s)-[a-z0-9]{5,}$/i;
+
+/**
+ * Cleanup for generated HTML:
+ * - removes Svelte scope classes, from class attributes only (a URL or text that looks like one is left alone)
+ * - removes the image load/error replay handlers
+ * Whitespace is left to the minifier, which knows about <pre> and inline elements.
  */
 function stripSvelteArtifacts(html: string): string {
   return html
-    .replace(/\s*\bsvelte-[a-zA-Z0-9_-]+/g, "")
-    .replace(/\s*\bs-[a-zA-Z0-9_-]+/g, "")
-    .replace(/\s*onload="this\.__e=event"\s*/g, " ")
-    .replace(/\s*onerror="this\.__e=event"\s*/g, " ")
-    .replace(/\s*class=(["'])\1\s*/g, " ")
-    .replace(/\s+/g, " ")
-    .replace(/>\s+</g, "><")
+    .replace(/\sclass=(["'])([^"']*)\1/g, (_match, quote: string, value: string) => {
+      const kept = value
+        .split(/\s+/)
+        .filter((token) => token && !SCOPE_CLASS.test(token))
+        .join(" ");
+      return kept ? ` class=${quote}${kept}${quote}` : "";
+    })
+    .replace(/\sonload="this\.__e=event"/g, "")
+    .replace(/\sonerror="this\.__e=event"/g, "")
     .trim();
 }
 
@@ -56,6 +113,26 @@ function collectComponentNames(node: RootNode | ComponentNode): Set<string> {
   return names;
 }
 
+/** The CSS for the page around the components, plus the components this page uses. Nothing else is included. */
+function stylesFor(names: Set<string>): string {
+  const files = new Set(styles.shell);
+
+  for (const name of names) {
+    const needed = styles.components[name];
+    if (!needed) {
+      // A component added after the last extract-css run. Its styles are not in the output until it runs again.
+      console.warn(`No styles recorded for ${name}. Run scripts/extract-css.js.`);
+      continue;
+    }
+    for (const file of needed) files.add(file);
+  }
+
+  return [...files]
+    .sort((a, b) => (ORDER.get(a) ?? 0) - (ORDER.get(b) ?? 0))
+    .map((file) => styles.files[file])
+    .join("\n");
+}
+
 function transformRecommendationBlocks(html: string, pageTree: RootNode): string {
   const recBlocks = pageTree.children.filter(
     (n): n is ComponentNode => n.type === "component" && n.name === "RecommendationBlock"
@@ -64,12 +141,14 @@ function transformRecommendationBlocks(html: string, pageTree: RootNode): string
   if (recBlocks.length === 0) return html;
 
   const root = parse(html);
+  const sections = root.querySelectorAll("[data-block-id]");
 
   for (const n of recBlocks) {
     const blockId = n.props.blockId as string;
     if (!blockId) continue;
 
-    const section = root.querySelector(`[data-block-id="${blockId}"]`);
+    // Compared as a value, not put into a selector, so an id with quotes or brackets can't break the lookup
+    const section = sections.find((element) => element.getAttribute("data-block-id") === blockId);
     if (!section) continue;
 
     // Remove data-component and data-block-id from section
@@ -102,20 +181,31 @@ export const POST: RequestHandler = async ({ request }) => {
     throw error(400, "Invalid JSON in props parameter");
   }
 
-  const pageTree = props.pageTree as RootNode;
-  if (!pageTree || pageTree.type !== "root") {
+  // Which site the page is for. Looked up in a fixed list, so a value from the request can't become a URL.
+  const brand = resolveBrand(data.get("brand")?.toString());
+
+  const submitted = props.pageTree as RootNode;
+  if (!submitted || submitted.type !== "root" || !Array.isArray(submitted.children)) {
     throw error(400, "Invalid or missing pageTree in props");
   }
+
+  // The tree comes from the request, and its links end up in markup pasted into another site. Same check
+  // the properties panel applies on write, run again here because this endpoint can be called without it.
+  const pageTree = sanitizeUrls("pageTree", submitted, (path) => {
+    console.warn(`Security: blocked an unsafe URL at "${path}" while generating HTML.`);
+  }) as RootNode;
 
   // Detect which components are used
   const componentNames = collectComponentNames(pageTree);
   const hasCarousel = componentNames.has("CollectionBlock");
   const hasRecommendationBlock = componentNames.has("RecommendationBlock");
+  const heroVideo = heroVideoUse(pageTree);
 
   // Render the full page document (Page + Heading wrapper around Preview),
   // matching what /preview renders. Synchronous and unlikely to fail.
   const result = render(PageDocument, { props: { pageTree } });
-  let rawHTML = stripSvelteArtifacts(result.body);
+  // Links to the brand's own site become relative, since the HTML is pasted into that site
+  let rawHTML = stripBrandUrls(stripSvelteArtifacts(result.body), brand);
 
   // Transform recommendation blocks before minification
   if (hasRecommendationBlock) {
@@ -141,36 +231,47 @@ export const POST: RequestHandler = async ({ request }) => {
     throw error(500, "Failed to minify HTML");
   }
 
-  // Create temporary HTML for PurgeCSS
-  // minifiedHTML already includes the .page wrapper from PageDocument/Page
-  const tempHTML = `<style>${previewStylesCSS}</style>${minifiedHTML}`;
+  // Only the CSS of what this page uses, in cascade order
+  const pageCSS = stylesFor(componentNames);
 
-  // Purge unused CSS (this is async and can fail)
-  const [purgeCSSError, purgeCSSResult] = await attempt(
-    new PurgeCSS().purge({
-      content: [{ raw: tempHTML, extension: "html" }],
-      css: [{ raw: previewStylesCSS }],
-      // Remove the broad safelists to be more aggressive
-      safelist: [],
-      // Only keep CSS custom properties that are actually used
-      variables: false,
-      keyframes: false,
-      fontFace: false
-    })
-  );
+  let css = pageCSS;
+  if (PURGE_UNUSED) {
+    const [purgeCSSError, purgeCSSResult] = await attempt(
+      new PurgeCSS().purge({
+        content: [{ raw: minifiedHTML, extension: "html" }],
+        css: [{ raw: pageCSS }],
+        safelist: [],
+        // Custom properties are kept: their defaults live on :root
+        variables: false,
+        keyframes: false,
+        fontFace: false
+      })
+    );
 
-  if (purgeCSSError) {
-    console.error("PurgeCSS error:", purgeCSSError);
-    throw error(500, "Failed to purge CSS");
+    if (purgeCSSError) {
+      console.error("PurgeCSS error:", purgeCSSError);
+      throw error(500, "Failed to purge CSS");
+    }
+
+    css = purgeCSSResult[0]?.css ?? "";
   }
 
-  const scriptTags = hasCarousel
-    ? WEB_COMPONENT_SCRIPTS.map((src) => `<script type="module" src="${src}"><\/script>`).join("")
-    : "";
+  const scriptTag = (script: string) =>
+    `<script type="module" src="${BRAND_ORIGINS[brand]}/static/js/${script}"><\/script>`;
+
+  // Comments out of the inlined script, so the page doesn't carry the explanation
+  const inlineControls = heroVideoControls.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "").replace(/\n\s*\n/g, "\n").trim();
+
+  const scriptTags = [
+    ...(hasCarousel ? WEB_COMPONENT_SCRIPTS.map(scriptTag) : []),
+    ...(heroVideo.video ? VIDEO_SCRIPTS.map(scriptTag) : []),
+    ...(heroVideo.pause ? PAUSE_CONTROL_SCRIPTS.map(scriptTag) : []),
+    ...(heroVideo.pause ? [`<script type="module">${inlineControls}<\/script>`] : []),
+  ].join("");
 
   // Generate final HTML
   // minifiedHTML already includes the .page wrapper from PageDocument/Page
-  const finalHTML = `<style>${purgeCSSResult[0].css}</style>${minifiedHTML}${scriptTags}`;
+  const finalHTML = `<style>${css}</style>${minifiedHTML}${scriptTags}`;
 
   // Return clean JSON response
   return json({

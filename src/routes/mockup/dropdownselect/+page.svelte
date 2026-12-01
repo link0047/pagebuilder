@@ -1,6 +1,6 @@
 <script lang="ts">
-  import DropdownSelect from "$lib/components/wcag-ui/DropdownSelect.svelte";
-  import ListboxOption from "$lib/components/wcag-ui/ListboxOption.svelte";
+  import DropdownSelect from "#lib/components/wcag-ui/DropdownSelect.svelte";
+  import ListboxOption from "#lib/components/wcag-ui/ListboxOption.svelte";
 
   const options = ["test", "foo", "bar"];
   let value = $state<string>();

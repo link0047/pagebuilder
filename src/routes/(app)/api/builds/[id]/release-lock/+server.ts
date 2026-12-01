@@ -1,5 +1,5 @@
 import { json } from "@sveltejs/kit";
-import { sql } from "$lib/server/database";
+import { sql } from "#lib/server/database/index.js";
 
 export async function POST({ params, locals }) {
   if (!locals.user) return json({ success: false }, { status: 401 });

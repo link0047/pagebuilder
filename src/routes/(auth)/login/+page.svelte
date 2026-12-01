@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { login } from "$lib/api/auth.remote";
-  import { loginSchema } from "$lib/schema/auth";
-  import AuthCard from "$lib/components/AuthCard.svelte";
-  import Icon from "$lib/components/Icon.svelte";
-  import Textfield from "$lib/components/Textfield.svelte";
-  import PasswordField from "$lib/components/PasswordField.svelte";
-  import Button from "$lib/components/Button.svelte";
-  import Link from "$lib/components/Link.svelte";
-  import debounce from "$lib/utils/debounced";
+  import { login } from "#lib/api/auth.remote.js";
+  import { loginSchema } from "#lib/schema/auth.js";
+  import AuthCard from "#lib/components/app/AuthCard.svelte";
+  import PasswordField from "#lib/components/app/PasswordField.svelte";
+  import Icon from "#lib/components/wcag-ui/Icon.svelte";
+  import Textfield from "#lib/components/wcag-ui/Textfield.svelte";
+  import Button from "#lib/components/wcag-ui/Button.svelte";
+  import Link from "#lib/components/wcag-ui/Link.svelte";
+  import debounce from "#lib/utils/debounced.js";
   import { beforeNavigate } from "$app/navigation";
 
   type FormStatus = "idle" | "loading" | "error" | "success";
@@ -23,28 +23,19 @@
   let serverErrorMessage = $state<string | null>(null);
   const modifiedSinceLastSubmit = new SvelteSet<string>();
 
-  function getFieldError(fieldName: "email" | "password") {
+  // Returns the message to show, or undefined for no error. Textfield marks
+  // itself invalid whenever it receives an error message.
+  function getFieldError(fieldName: "email" | "password"): string | undefined {
+    if (status === "loading" || status === "success" || loginForm.pending) return undefined;
+    if (activeField === fieldName) return undefined;
+
     const issues = loginForm.fields[fieldName].issues?.() || [];
+    if (issues.length > 0) return issues[0].message;
+
     const isModified = modifiedSinceLastSubmit.has(fieldName);
+    const showServerError = status === "error" && !isModified && fieldName === "password";
 
-    if (status === "loading" || status === "success" || loginForm.pending) {
-      return { hasError: false };
-    }
-
-
-    const shouldShowServerError = status === "error" && !isModified && issues.length === 0;
-    const currentServerError = (shouldShowServerError && fieldName === "password")
-      ? serverErrorMessage
-      : null;
-
-    const hasError = issues.length > 0 || !!currentServerError;
-    const message = issues?.[0]?.message ?? currentServerError;
-
-    if (activeField === fieldName) {
-      return { hasError: false, message: undefined };
-    }
-
-    return { hasError, message };
+    return showServerError ? (serverErrorMessage ?? undefined) : undefined;
   }
 
   function handleSubmit() {
@@ -96,7 +87,9 @@
   const emailError = $derived(getFieldError("email"));
   const passwordError = $derived(getFieldError("password"));
 
-  beforeNavigate(() => {
+  beforeNavigate(({ shallow, type }) => {
+    if (shallow && type === "goto") return;
+
     serverErrorMessage = null;
     status = "idle";
   });
@@ -116,9 +109,7 @@
 
 <AuthCard title="Sign In to Build" subtitle="Let's create something amazing">
   {#snippet icon()}
-    <Icon size="96">
-      <use href="/favicon.svg" />
-    </Icon>
+    <Icon size="96px"><use href="/favicon.svg"></use></Icon>
   {/snippet}
   <form
     bind:this={formRef}
@@ -133,15 +124,16 @@
       <legend class="visually-hidden">Sign in to your account</legend>
       <Textfield
         label="Email"
+        shape="curved"
+        autocomplete="username"
         {...loginForm.fields.email.as("email")}
-        error={emailError.hasError}
-        errorMessage={emailError.message}
+        error={emailError}
       />
       <div class="login-form__password-group">
         <PasswordField
+          autocomplete="current-password"
           {...loginForm.fields.password.as("password")}
-          error={passwordError.hasError}
-          errorMessage={passwordError.message}
+          error={passwordError}
         />
         <Link href="/forgot-password" underline="always">Forgot your password?</Link>
       </div>

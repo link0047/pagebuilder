@@ -3,7 +3,7 @@
   import type { HTMLAttributes } from "svelte/elements";
   import { floating, navigation, useDisclosure, type Disclosure } from "./attachments";
   import { parsePlacement, type OverlayStrategy, type Placement } from "./core";
-  import { MenuState, setMenuState } from "./menu-state.svelte";
+  import { MenuState, getMenuState, setMenuState } from "./menu-state.svelte";
 
   export type Props = Omit<HTMLAttributes<HTMLDivElement>, "children"> & {
     children?: Snippet;
@@ -21,6 +21,8 @@
     closeOnSelect?: boolean;
     /** Names the menu. Without one, the trigger names it. */
     label?: string;
+    /** Move focus into the menu when it opens. A submenu opened by hover turns this off. */
+    autoFocus?: boolean;
     ref?: HTMLElement;
   };
 
@@ -34,6 +36,7 @@
     strategy,
     closeOnSelect = true,
     label,
+    autoFocus = true,
     ref = $bindable(),
     id: idProp,
     class: className,
@@ -57,7 +60,11 @@
     },
   });
 
+  // Set when this menu sits inside another menu's item: it is a submenu.
+  const parentMenu = getMenuState();
+
   const menuState = setMenuState(new MenuState({
+    parent: parentMenu,
     open: () => open,
     setOpen: (value) => (open = value),
     closeOnSelect: () => closeOnSelect,
@@ -73,13 +80,16 @@
     labelledBy = element?.id || undefined;
   });
 
+  // Only this menu's own items. A submenu sits inside its parent's element, so its items are skipped.
   const items = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll<HTMLElement>("[role^='menuitem']:not([aria-disabled='true'])"));
+    Array.from(container.querySelectorAll<HTMLElement>("[role^='menuitem']:not([aria-disabled='true'])"))
+      .filter((item) => item.closest("[role='menu']") === container);
 
   // Opening moves focus into the menu: to the first item, or the last after ArrowUp on the trigger.
   $effect(() => {
     if (!open) return;
     const edge = trigger.disclosure.takeOpenEdge();
+    if (!autoFocus) return;
 
     tick().then(() => requestAnimationFrame(() => {
       if (!open || !ref) return;
@@ -130,6 +140,11 @@
     --wcag-ui-menu-z-index: 999;
     --wcag-ui-menu-bg-color: #fff;
     --wcag-ui-menu-border-radius: .25rem;
+    --wcag-ui-menu-border-width: 0;
+    --wcag-ui-menu-border-style: solid;
+    --wcag-ui-menu-border-color: transparent;
+    --wcag-ui-menu-padding-block: .25rem;
+    --wcag-ui-menu-padding-inline: 0;
     --wcag-ui-menu-min-width: 8rem;
     --wcag-ui-menu-max-width: 37.5rem;
     --wcag-ui-menu-max-height: 70vh;
@@ -144,13 +159,14 @@
     margin: 0;
     z-index: var(--wcag-ui-menu-z-index);
     box-sizing: border-box;
-    padding-block: .25rem;
+    padding-block: var(--wcag-ui-menu-padding-block);
+    padding-inline: var(--wcag-ui-menu-padding-inline);
     min-width: var(--wcag-ui-menu-min-width);
     width: max-content;
     max-width: var(--wcag-ui-menu-max-width);
     max-height: var(--wcag-ui-menu-max-height);
     overflow: hidden auto;
-    border: none;
+    border: var(--wcag-ui-menu-border-width) var(--wcag-ui-menu-border-style) var(--wcag-ui-menu-border-color);
     border-radius: var(--wcag-ui-menu-border-radius);
     background-color: var(--wcag-ui-menu-bg-color);
     box-shadow: var(--wcag-ui-menu-box-shadow);

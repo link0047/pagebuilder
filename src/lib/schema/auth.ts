@@ -1,4 +1,6 @@
 import * as v from "valibot"
+import { BRAND_IDS } from "#lib/types/builds.types.js";
+import { TEAMS } from "#lib/types/roles.types.js";
 
 const ALLOWED_DOMAINS = ["spirithalloween.com", "spencergifts.com"] as const;
 
@@ -23,6 +25,9 @@ export const signupSchema = v.object({
 		v.maxLength(100, "Full name is too long")
 	),
 	email: allowedEmail,
+	// What the person asks for. An admin confirms or changes it when approving, so these are requests, not settings.
+	team: v.picklist(TEAMS, "Choose your team"),
+	brands: v.optional(v.array(v.picklist(BRAND_IDS)), []),
 	password: v.pipe(
 		v.string("Password must be a string"),
 		v.minLength(8, "Password must be at least 8 characters"),

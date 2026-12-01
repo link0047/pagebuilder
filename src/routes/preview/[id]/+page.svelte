@@ -1,20 +1,8 @@
 <script lang="ts">
-  import  Preview from "$lib/components/Preview.svelte";
-  import  Page from "$lib/components/Page.svelte";
+  import PageDocument from "#lib/components/app/PageDocument.svelte";
 
   let { data } = $props();
 </script>
 
-<main class="preview">
-  <Page>
-    <Preview pageTree={data.tree} />
-  </Page>
-</main>
-
-<style>
-  .preview {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-  }
-</style>
+<!-- The same document the editor preview and Copy code render, so a shared build looks the same. -->
+<PageDocument pageTree={data.tree} />

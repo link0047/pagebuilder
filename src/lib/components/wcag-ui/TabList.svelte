@@ -60,6 +60,8 @@
   :root {
     --wcag-ui-tabs-line-color: #e4e4e7;
     --wcag-ui-tabs-enclosed-bg-color: #f4f4f5;
+    /* Space between tabs */
+    --wcag-ui-tabs-gap: 0;
   }
 
   /* ── Base ── */
@@ -67,19 +69,19 @@
     position: relative;
     display: flex;
     flex-flow: row wrap;
+    gap: var(--wcag-ui-tabs-gap);
     width: fit-content;
     margin-bottom: -1px;
     z-index: 1;
   }
 
   /* ── Variants ── */
-  .wcag-ui-tabs__list--underline,
-  .wcag-ui-tabs__list--outlined {
+  .wcag-ui-tabs__list--underline {
     width: 100%;
   }
 
-  /* The rule the selected tab sits on */
-  :is(.wcag-ui-tabs__list--underline, .wcag-ui-tabs__list--outlined)::before {
+  /* The rule the selected tab sits on. Outlined has none: the panel's top border is that rule. */
+  .wcag-ui-tabs__list--underline::before {
     content: "";
     position: absolute;
     bottom: 0;
@@ -90,7 +92,7 @@
 
   .wcag-ui-tabs__list--enclosed {
     padding: .25rem;
-    border-radius: .5rem;
+    border-radius: var(--wcag-ui-tabs-container-radius, .5rem);
     background-color: var(--wcag-ui-tabs-enclosed-bg-color);
   }
 

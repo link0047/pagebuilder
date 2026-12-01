@@ -10,3 +10,5 @@ export const PREVIEW_WIDTHS = {
   tablet: 768,
   desktop: 1400,
 } as const;
+
+export type PreviewMode = keyof typeof PREVIEW_WIDTHS;

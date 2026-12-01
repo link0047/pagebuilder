@@ -16,18 +16,6 @@
     | "neutral";
   type Shape = "default" | "pill";
 
-  type StateColors = {
-    color?: string;
-    bgColor?: string;
-    borderColor?: string;
-  };
-
-  type CustomColor = {
-    base?: StateColors;
-    hover?: StateColors;
-    focus?: StateColors;
-  };
-
   export type Props = Omit<HTMLAnchorAttributes, "href" | "color"> & {
     href: string;
     external?: boolean;
@@ -37,7 +25,6 @@
     variant?: Variant;
     color?: Color;
     shape?: Shape;
-    customColor?: CustomColor;
     children?: Snippet;
   };
 
@@ -49,35 +36,10 @@
     variant = "default",
     color = "inherit",
     shape = "default",
-    customColor,
     children,
     class: className,
     ...restProps
   }: Props = $props();
-
-  const states = ["base", "hover", "focus"] as const;
-  const fields = {
-    color: "color",
-    bgColor: "bg-color",
-    borderColor: "border-color",
-  } as const;
-
-  // Build inline CSS custom property overrides from customColor
-  function toStyle(colors?: CustomColor): string | undefined {
-    if (!colors) return undefined;
-
-    const parts = states.flatMap((state) =>
-      (Object.keys(fields) as (keyof typeof fields)[]).flatMap((key) => {
-        const value = colors[state]?.[key];
-        const prefix = state === "base" ? "" : `${state}-`;
-        return value ? [`--wcag-ui-link-${prefix}${fields[key]}: ${value}`] : [];
-      })
-    );
-
-    return parts.length ? parts.join("; ") : undefined;
-  }
-
-  let customStyle = $derived(toStyle(customColor));
 </script>
 
 <a
@@ -93,7 +55,6 @@
     shape === "pill" && "wcag-ui-link--shape-pill",
     className,
   ]}
-  style={customStyle}
 >
   {@render children?.()}
   {#if external}
@@ -136,7 +97,7 @@
     --wcag-ui-link-hover-border-color: transparent;
     --wcag-ui-link-hover-decoration: underline;
 
-    /* Focus tokens — only set via customColor; fall back in :focus-visible */
+    /* Focus tokens — default to the base values; wrappers may override them */
     --wcag-ui-link-focus-color: var(--wcag-ui-link-color);
     --wcag-ui-link-focus-bg-color: var(--wcag-ui-link-bg-color);
     --wcag-ui-link-focus-border-color: var(--wcag-ui-link-border-color);
@@ -158,6 +119,9 @@
     cursor: pointer;
   }
 
+  /* Without an href (a link not filled in yet) the anchor is not :link, so it needs the plain rule too,
+     or its text takes the surrounding color and a white-on-fill button shows grey text. */
+  .wcag-ui-link,
   .wcag-ui-link:is(:link, :visited) {
     color: var(--wcag-ui-link-color);
   }

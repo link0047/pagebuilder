@@ -121,16 +121,18 @@
     --wcag-ui-color-picker-border-width: 0;
     --wcag-ui-color-picker-border-radius: .5rem;
     --wcag-ui-color-picker-padding: 0;
-    --wcag-ui-color-picker-gap: .5rem;
+    --wcag-ui-color-picker-gap: .375rem;
     --wcag-ui-color-picker-font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 
     --wcag-ui-color-picker-legend-font-size: .875rem;
-    --wcag-ui-color-picker-legend-line-height: 1;
+    --wcag-ui-color-picker-legend-line-height: 1.4;
     --wcag-ui-color-picker-legend-color: inherit;
 
     --wcag-ui-color-picker-input-border-color: #989898;
     --wcag-ui-color-picker-input-border-width: 1px;
-    --wcag-ui-color-picker-input-border-radius: .25rem;
+    --wcag-ui-color-picker-input-border-radius: .75rem;
+    /* The swatch is inset in the field, so it gets its own, smaller radius (a full-field radius would make it a circle) */
+    --wcag-ui-color-picker-input-color-border-radius: .375rem;
     --wcag-ui-color-picker-input-outline-width: 2px;
     --wcag-ui-color-picker-input-outline-offset: -2px;
     --wcag-ui-color-picker-input-transition-duration: 0.2s;
@@ -149,8 +151,8 @@
     --wcag-ui-color-picker-input-color-border-color: #989898;
 
     --wcag-ui-color-picker-field-gap: .375rem;
-    --wcag-ui-color-picker-field-padding: .25rem;
-    --wcag-ui-color-picker-field-height: 2.25rem;
+    --wcag-ui-color-picker-field-padding: .4375rem;
+    --wcag-ui-color-picker-field-height: 2.5rem;
 
     --wcag-ui-color-picker-input-text-font-size: 1rem;
     --wcag-ui-color-picker-input-text-font-weight: 400;
@@ -189,6 +191,8 @@
     float: left;
     padding: 0;
     font-size: var(--wcag-ui-color-picker-legend-font-size);
+    /* Reads Field's optional label weight, so a panel that sets it styles this legend too. Not declared in :root, where it would resolve before any ancestor could set it. */
+    font-weight: var(--wcag-ui-color-picker-legend-font-weight, var(--wcag-ui-field-label-font-weight, 600));
     color: var(--wcag-ui-color-picker-legend-color);
   }
 
@@ -223,8 +227,7 @@
     aspect-ratio: 1 / 1;
     cursor: pointer;
     border: var(--wcag-ui-color-picker-input-color-border-width) solid var(--wcag-ui-color-picker-input-color-border-color);
-    /* Slightly tighter than the field so it nests cleanly in the corner. */
-    border-radius: calc(var(--wcag-ui-color-picker-input-border-radius) - 1px);
+    border-radius: var(--wcag-ui-color-picker-input-color-border-radius);
     background-color: var(--wcag-ui-color-picker-input-color-bg-color);
     outline-offset: 1px;
   }
@@ -238,7 +241,7 @@
     width: 100%;
     height: 100%;
     border: none;
-    border-radius: calc(var(--wcag-ui-color-picker-input-border-radius) - 2px);
+    border-radius: calc(var(--wcag-ui-color-picker-input-color-border-radius) - 2px);
   }
 
   .wcag-ui-color-picker__input-color::-webkit-color-swatch-wrapper {
@@ -252,7 +255,7 @@
     width: 100%;
     height: 100%;
     border: none;
-    border-radius: calc(var(--wcag-ui-color-picker-input-border-radius) - 2px);
+    border-radius: calc(var(--wcag-ui-color-picker-input-color-border-radius) - 2px);
   }
 
   .wcag-ui-color-picker__input-color::-moz-focus-inner {

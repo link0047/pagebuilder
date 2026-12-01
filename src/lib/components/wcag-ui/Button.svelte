@@ -5,7 +5,7 @@
   type Variant = "filled" | "outlined" | "ghost" | "link";
   type Color = "primary" | "secondary" | "success" | "danger" | "warning" | "info" | "default" | "neutral";
   type Size = "xs" | "sm" | "md" | "lg" | "xl";
-  type Shape = "default" | "square" | "rounded-square" | "pill" | "circle";
+  type Shape = "default" | "square" | "rounded-square" | "rounded-sm" | "pill" | "circle";
   type Attached = "none" | "left" | "right" | "both";
   type IndicatorPosition = "left" | "right" | "overlay";
 
@@ -142,6 +142,9 @@
     --wcag-ui-button-border-style: solid;
     --wcag-ui-button-border-color: var(--wcag-ui-neutral-color, #333335);
     --wcag-ui-button-border-radius: .5rem;
+    /* Corner radius of the "rounded-square" shape (a 1:1 button) and of the "rounded-sm" shape (a normal-width button). */
+    --wcag-ui-button-rounded-square-radius: .5rem;
+    --wcag-ui-button-rounded-sm-radius: .25rem;
 
     /* Default colors */
     --wcag-ui-button-bg-color: var(--wcag-ui-neutral-color, #333335);
@@ -258,6 +261,13 @@
     --wcag-ui-button-color: var(--wcag-ui-neutral-color, #333335);
     --wcag-ui-button-hover-bg-color: #eeeeef;
     --wcag-ui-button-hover-border-color: #eeeeef;
+  }
+
+  /* A ghost or link button has no fill, so disabled it has none either: the text is the only thing that changes. */
+  .wcag-ui-button--ghost,
+  .wcag-ui-button--link {
+    --wcag-ui-button-disabled-bg-color: transparent;
+    --wcag-ui-button-disabled-border-color: transparent;
   }
 
   .wcag-ui-button--full-width {
@@ -445,7 +455,12 @@
   }
 
   .wcag-ui-button--shape-rounded-square {
-    --wcag-ui-button-border-radius: .5rem;
+    --wcag-ui-button-border-radius: var(--wcag-ui-button-rounded-square-radius);
+  }
+
+  /* Normal width and height with tighter corners (4px by default). */
+  .wcag-ui-button--shape-rounded-sm {
+    --wcag-ui-button-border-radius: var(--wcag-ui-button-rounded-sm-radius);
   }
 
   .wcag-ui-button--shape-pill {

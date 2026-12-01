@@ -66,7 +66,7 @@
   /* ── Variables ── */
   :root {
     --wcag-ui-tabs-tab-color: #52525b;
-    --wcag-ui-tabs-tab-selected-color: #174f95;
+    --wcag-ui-tabs-tab-selected-color: #212121;
     --wcag-ui-tabs-tab-selected-bg-color: transparent;
     --wcag-ui-tabs-tab-hover-bg-color: #eee;
     --wcag-ui-tabs-tab-height: 2.5rem;
@@ -97,7 +97,6 @@
   /* ── Variants ── */
   /* These only choose the selected look; States applies it. */
   .wcag-ui-tabs__tab--enclosed {
-    --wcag-ui-tabs-tab-selected-color: #212121;
     --wcag-ui-tabs-tab-selected-bg-color: #fff;
   }
 
@@ -169,6 +168,23 @@
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
     z-index: 2;
+  }
+
+  /* A full pill makes no sense for a tab that joins the panel: use the panel's corner radius instead */
+  .wcag-ui-tabs__tab--outlined.wcag-ui-tabs__tab--shape-pill[aria-selected="true"] {
+    border-top-left-radius: var(--wcag-ui-tabs-panel-radius, .5rem);
+    border-top-right-radius: var(--wcag-ui-tabs-panel-radius, .5rem);
+  }
+
+  /* Unselected tabs sit above the panel's top border, so the hover background must not paint over it */
+  .wcag-ui-tabs__tab--outlined:not([aria-selected="true"]) {
+    background-clip: padding-box;
+  }
+
+  /* Pill tabs keep all four rounded corners, so they float just above the line */
+  .wcag-ui-tabs__tab--outlined:not([aria-selected="true"], .wcag-ui-tabs__tab--shape-pill) {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
   }
 
   .wcag-ui-tabs__tab:not([aria-selected="true"], :disabled):hover {

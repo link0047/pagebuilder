@@ -35,16 +35,29 @@ const html = (strings, ...values) => String.raw(strings, ...values);
  * @property {boolean} [hoverReveal]
  * @property {PaginationPlacement} [placement]
  *
+ * @typedef {Object} AutoplayOptions
+ * @property {number} [delay=5000] Milliseconds each slide stays before advancing.
+ * @property {boolean} [pauseOnHover=true] Pause while a mouse or pen hovers the carousel.
+ * @property {boolean} [pauseOnFocus=true] Pause while focus is inside the carousel.
+ * @property {boolean} [stopOnInteraction=true] Stop for good when the user clicks an arrow or swipes.
+ * @property {boolean} [stopOnLastSlide=false] Stop on the last slide instead of rewinding. Ignored with loop.
+ * @property {boolean} [reverse=false] Advance backwards.
+ * @property {boolean} [button=true] Show the pause/play button.
+ *
  * @typedef {Object} BreakpointConfig
  * @property {number} [slidesPerView]
  * @property {number} [slidesPerGroup]
  * @property {string} [gap]
  */
 
-const PREV_ICON_STD = '<path d="M6.5,22.7c.2.5.6.8,1.1.8.8,0,1.3-.6,1.3-1.3s-.2-.9-.3-1.2l-3.5-9,3.5-9c.1-.3.3-.8.3-1.2,0-.7-.5-1.3-1.3-1.3,0,0,0,0,0,0-.5,0-.9.3-1.1.8l-3.5,8.8c-.2.6-.5,1.3-.5,1.9s.3,1.3.5,1.9l3.5,8.8h0Z"/>';
-const NEXT_ICON_STD = '<path d="M5,22.7c-.2.5-.6.8-1.1.8-.8,0-1.3-.6-1.3-1.3s.2-.9.3-1.2l3.5-9L2.9,3c-.1-.3-.3-.8-.3-1.2,0-.7.5-1.3,1.3-1.3,0,0,0,0,0,0,.5,0,.9.3,1.1.8l3.5,8.8c.2.6.5,1.3.5,1.9s-.3,1.3-.5,1.9l-3.5,8.8h0Z"/>';
-const PREV_ICON_GROUPED = '<path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/>';
-const NEXT_ICON_GROUPED = '<path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/>';
+const PREV_ICON_STD =
+  '<path d="M6.5,22.7c.2.5.6.8,1.1.8.8,0,1.3-.6,1.3-1.3s-.2-.9-.3-1.2l-3.5-9,3.5-9c.1-.3.3-.8.3-1.2,0-.7-.5-1.3-1.3-1.3,0,0,0,0,0,0-.5,0-.9.3-1.1.8l-3.5,8.8c-.2.6-.5,1.3-.5,1.9s.3,1.3.5,1.9l3.5,8.8h0Z"/>';
+const NEXT_ICON_STD =
+  '<path d="M5,22.7c-.2.5-.6.8-1.1.8-.8,0-1.3-.6-1.3-1.3s.2-.9.3-1.2l3.5-9L2.9,3c-.1-.3-.3-.8-.3-1.2,0-.7.5-1.3,1.3-1.3,0,0,0,0,0,0,.5,0,.9.3,1.1.8l3.5,8.8c.2.6.5,1.3.5,1.9s-.3,1.3-.5,1.9l-3.5,8.8h0Z"/>';
+const PREV_ICON_GROUPED =
+  '<path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/>';
+const NEXT_ICON_GROUPED =
+  '<path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/>';
 
 /**
  * wcag-ui-carousel
@@ -60,6 +73,7 @@ const NEXT_ICON_GROUPED = '<path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10
  *   controls          {string}  - "false" | JSON ControlsOptions              (default: on)
  *   equal-height          {string} - "" | "auto" | "uniform" | <CSS length>
  *   equal-height-samples  {number} - leading slides to measure for "uniform"
+ *   loop              {boolean} - endless loop using cloned slides (needs more slides than slides-per-view)
  *
  * Slots:
  *   prev-icon / next-icon  - custom arrow icon markup (falls back to defaults)
@@ -81,12 +95,14 @@ class WCAGUICarousel extends HTMLElement {
           -webkit-user-drag: none;
 
           --wcag-ui-carousel-button-width: 2rem;
+          --wcag-ui-carousel-button-radius: 50%;
           --wcag-ui-carousel-controls-gap: .25rem;
           --wcag-ui-carousel-controls-inset: var(--wcag-ui-carousel-controls-gap);
           --wcag-ui-carousel-slides-per-view: 2;
           --wcag-ui-carousel-space-between: 1rem;
           --wcag-ui-carousel-button-bg-hover: rgba(0, 0, 0, 0.15);
           --wcag-ui-carousel-button-color: #212121;
+          --wcag-ui-carousel-dot-color: var(--wcag-ui-carousel-button-color);
           --wcag-ui-carousel-transition-duration: .2s;
           --wcag-ui-carousel-z: 999;
         }
@@ -136,17 +152,18 @@ class WCAGUICarousel extends HTMLElement {
 
         .track::-webkit-scrollbar { display: none; }
 
-        .button {
+        .button,
+        .autoplay-button {
           appearance: none;
           display: flex;
           align-items: center;
           justify-content: center;
           border: 1px solid transparent;
-          border-radius: .25rem;
+          border-radius: var(--wcag-ui-carousel-button-radius);
           background-color: transparent;
           color: var(--wcag-ui-carousel-button-color);
           width: var(--wcag-ui-carousel-button-width);
-          height: calc(var(--wcag-ui-carousel-button-width) * 2);
+          height: var(--wcag-ui-carousel-button-width);
           cursor: pointer;
           transition:
             border-color var(--wcag-ui-carousel-transition-duration) ease-in-out,
@@ -154,7 +171,8 @@ class WCAGUICarousel extends HTMLElement {
             opacity var(--wcag-ui-carousel-transition-duration) ease-in-out;
         }
 
-        .button svg { pointer-events: none; }
+        .button svg,
+        .autoplay-button svg { pointer-events: none; }
 
         /* Track-relative arrows (inline + overlay). */
         :host([data-controls-mode="inline"]) .button,
@@ -201,7 +219,8 @@ class WCAGUICarousel extends HTMLElement {
           pointer-events: auto;
         }
 
-        .button:not(:disabled):hover {
+        .button:not(:disabled):hover,
+        .autoplay-button:hover {
           background-color: var(--wcag-ui-carousel-button-bg-hover);
         }
 
@@ -239,7 +258,7 @@ class WCAGUICarousel extends HTMLElement {
         :host([data-pagination-vertical="top"]) .controls { order: 1; }
         :host([data-pagination-vertical="bottom"]) .controls { order: 3; }
 
-        /* Grouped arrows: static in the row, always visible, square */
+        /* Grouped arrows: static in the row, always visible */
         :host([data-controls-mode="grouped"]) .controls .button {
           position: static;
           transform: none;
@@ -281,12 +300,24 @@ class WCAGUICarousel extends HTMLElement {
 
         .dots { display: flex; }
 
+        /* Dots take their colour from --wcag-ui-carousel-dot-color (which follows the
+           arrow colour by default), so a theme only has to change one variable. This is
+           set on the element itself so it wins over the indicator's own :host defaults.
+           Use the variable itself, not currentColor: the indicator transitions "fill" when
+           the active dot changes, and Chrome cannot interpolate currentColor inside
+           color-mix(), so the dots faded to transparent and snapped back (a flash). */
+        .dots wcag-ui-dot-indicator {
+          --wcag-ui-dot-fill: color-mix(in srgb, var(--wcag-ui-carousel-dot-color) 30%, transparent);
+          --wcag-ui-dot-fill-active: var(--wcag-ui-carousel-dot-color);
+        }
+
         :host([data-controls-mode="grouped"]) .track-arrows { display: none; }
         .controls[hidden] { display: none; }
 
         @media (prefers-reduced-motion: reduce) {
           .track { scroll-behavior: auto; }
-          .button { transition: none; }
+          .button,
+          .autoplay-button { transition: none; }
         }
       </style>
 
@@ -323,6 +354,8 @@ class WCAGUICarousel extends HTMLElement {
       "controls",
       "equal-height",
       "equal-height-samples",
+      "loop",
+      "autoplay",
     ];
   }
 
@@ -401,14 +434,40 @@ class WCAGUICarousel extends HTMLElement {
   /** @type {number} */
   #scrollEndTimer = 0;
   /**
-   * The intended slide of an in-flight programmatic scroll (prev/next/goTo), or
-   * -1 when none. Lets the settle handler tell our own scroll from a user swipe,
-   * and re-issue if the smooth scroll settled short under rapid clicks.
-   * @type {number}
+   * The intended position of an in-flight programmatic scroll (prev/next/goTo), or
+   * null when none. Lets the settle handler tell our own scroll from a user swipe,
+   * and re-issue if the smooth scroll settled short under rapid clicks. In loop mode
+   * this is a "virtual" position: 1..total are the real slides, 0 and below / total + 1
+   * and above address the clones.
+   * @type {number | null}
    */
-  #programmaticTarget = -1;
+  #programmaticTarget = null;
   /** @type {number} */
   #programmaticClearTimer = 0;
+
+  /** Autoplay settings, or null when autoplay is off. @type {AutoplayOptions | null} */
+  #autoplay = null;
+  /** False once the user pauses or interaction stops autoplay; play() sets it back. */
+  #autoplayWanted = true;
+  /** @type {number} */
+  #autoplayTimer = 0;
+  /** Temporary pauses. They clear themselves and never change #autoplayWanted. */
+  #autoplayHover = false;
+  #autoplayFocus = false;
+  #autoplayOffscreen = false;
+  /** @type {IntersectionObserver | null} */
+  #autoplayObserver = null;
+  /** @type {HTMLButtonElement | null} */
+  #autoplayButton = null;
+
+  /** @type {boolean} */
+  #loopWanted = false;
+  /** Clones added at EACH end of the track (0 when not looping). @type {number} */
+  #cloneCount = 0;
+  /** The real slides the current clones were made from. @type {HTMLElement[]} */
+  #clonedFrom = [];
+  /** The real slides last indexed, to ignore slotchange caused by our own clones. @type {HTMLElement[]} */
+  #knownItems = [];
 
   constructor() {
     super();
@@ -443,8 +502,8 @@ class WCAGUICarousel extends HTMLElement {
     this.#abortController = new AbortController();
     const { signal } = this.#abortController;
 
-    this.#prevButton?.addEventListener("click", () => this.prev(), { signal });
-    this.#nextButton?.addEventListener("click", () => this.next(), { signal });
+    this.#prevButton?.addEventListener("click", () => { this.#userInteracted(); this.prev(); }, { signal });
+    this.#nextButton?.addEventListener("click", () => { this.#userInteracted(); this.next(); }, { signal });
 
     if (this.#supportsScrollEnd) {
       this.#track?.addEventListener("scrollend", this.#onScrollSettled, { signal });
@@ -458,16 +517,22 @@ class WCAGUICarousel extends HTMLElement {
     this.#equalHeightSamples = this.#resolveEqualHeightSamples(
       this.getAttribute("equal-height-samples")
     );
+    this.#loopWanted = this.#parseLoop(this.getAttribute("loop"));
+    this.#autoplay = this.#parseAutoplay(this.getAttribute("autoplay"));
+    this.#setupAutoplay(signal);
 
     customElements.whenDefined("wcag-ui-carousel-item").then(() => {
       this.#indexSlides();
+      this.#knownItems = this.#slideItems();
       this.#setupIntersectionObserver();
       this.#setupResizeObserver();
       this.#setupBreakpoints();
       this.#applyTrackCSSVars();
+      this.#syncLoop();
       this.#applyPlacementAttributes();
       this.#renderControlsRow();
       this.#applyEqualHeight();
+      this.#scheduleAutoplay();
 
       const startingIndex = parseInt(this.getAttribute("starting-index") ?? "1", 10);
       if (!isNaN(startingIndex) && startingIndex > 1) {
@@ -487,12 +552,20 @@ class WCAGUICarousel extends HTMLElement {
     this.#abortController = null;
     this.#intersectionObserver?.disconnect();
     this.#intersectionObserver = null;
+    this.#clearAutoplayTimer();
+    this.#autoplayObserver?.disconnect();
+    this.#autoplayObserver = null;
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
     this.#clearEqualHeightImages();
     if (this.#equalHeightRaf) cancelAnimationFrame(this.#equalHeightRaf);
     if (this.#scrollEndTimer) clearTimeout(this.#scrollEndTimer);
     if (this.#programmaticClearTimer) clearTimeout(this.#programmaticClearTimer);
+    for (const clone of this.querySelectorAll(":scope > [data-wcag-ui-carousel-clone]")) clone.remove();
+    this.#cloneCount = 0;
+    this.#clonedFrom = [];
+    this.#knownItems = [];
+    this.#programmaticTarget = null;
     this.#mediaQueries = [];
   }
 
@@ -514,6 +587,7 @@ class WCAGUICarousel extends HTMLElement {
         if (!this.#activeBreakpointConfig()) {
           this.#slidesPerView = this.#defaultSlidesPerView;
           this.#applyTrackCSSVars();
+          this.#syncLoop();
           this.#updateButtonStates();
           this.#renderControlsRow();
           this.#scheduleEqualHeight();
@@ -525,6 +599,7 @@ class WCAGUICarousel extends HTMLElement {
         this.#defaultSlidesPerGroup = isNaN(n) ? 1 : n;
         if (!this.#activeBreakpointConfig()) {
           this.#slidesPerGroup = this.#defaultSlidesPerGroup;
+          this.#syncLoop();
           this.#renderControlsRow();
         }
         break;
@@ -550,6 +625,18 @@ class WCAGUICarousel extends HTMLElement {
         this.#applyPlacementAttributes();
         this.#renderControlsRow();
         break;
+      case "loop":
+        this.#loopWanted = this.#parseLoop(newValue);
+        this.#syncLoop();
+        this.#renderControlsRow();
+        break;
+      case "autoplay":
+        this.#autoplay = this.#parseAutoplay(newValue);
+        this.#autoplayWanted = !this.#prefersReducedMotion();
+        this.#renderControlsRow();
+        this.#updateAutoplayLive();
+        this.#scheduleAutoplay();
+        break;
       case "equal-height":
         this.#equalHeight = this.#resolveEqualHeightMode(newValue);
         this.#applyEqualHeight();
@@ -563,16 +650,22 @@ class WCAGUICarousel extends HTMLElement {
 
   // --- Public API ---
 
-  /** Move to the previous page. */
+  /** Move to the previous slide group. */
   prev() {
+    if (this.#looping) { this.#stepLoop(-1); return; }
     if (this.#isAtStart) return;
-    this.#goToPage(this.#currentPage - 1);
+    this.#currentSlide = Math.max(1, this.#currentSlide - this.#slidesPerGroup);
+    this.#scrollToSlide(this.#currentSlide);
+    this.#afterNavigate();
   }
 
-  /** Move to the next page. */
+  /** Move to the next slide group. */
   next() {
+    if (this.#looping) { this.#stepLoop(1); return; }
     if (this.#isAtEnd) return;
-    this.#goToPage(this.#currentPage + 1);
+    this.#currentSlide = Math.min(this.#maxSlideIndex, this.#currentSlide + this.#slidesPerGroup);
+    this.#scrollToSlide(this.#currentSlide);
+    this.#afterNavigate();
   }
 
   /**
@@ -581,36 +674,34 @@ class WCAGUICarousel extends HTMLElement {
    * @param {"smooth" | "instant"} [behavior="smooth"]
    */
   goTo(index, behavior = "smooth") {
+    if (this.#looping) {
+      if (index < 1 || index > this.#totalSlides) return;
+      this.#flushWrap();
+      this.#currentSlide = index;
+      this.#scrollToSlide(index, behavior);
+      this.#afterNavigate();
+      return;
+    }
     if (index < 1 || index > this.#maxSlideIndex) return;
     this.#currentSlide = index;
     this.#scrollToSlide(index, behavior);
     this.#afterNavigate();
   }
 
-  /**
-   * Navigate by page. Page is the source of truth for grouped navigation; the
-   * slide index is derived from it, which keeps prev/next symmetric and makes
-   * the last (possibly partial) page land exactly on #maxSlideIndex.
-   * @param {number} page
-   * @param {"smooth" | "instant"} [behavior="smooth"]
-   */
-  #goToPage(page, behavior = "smooth") {
-    const clamped = Math.min(this.#totalPages - 1, Math.max(0, page));
-    this.#currentSlide = this.#slideForPage(clamped);
-    this.#scrollToSlide(this.#currentSlide, behavior);
-    this.#afterNavigate();
+  /** Start (or resume) autoplay. Does nothing when the `autoplay` attribute is off. */
+  play() {
+    if (!this.#autoplay) return;
+    this.#setAutoplayWanted(true);
   }
 
-  /**
-   * The 1-based slide index a page starts at, clamped so the final page lands on
-   * the last reachable position rather than overshooting past the end.
-   * @param {number} page
-   * @returns {number}
-   */
-  #slideForPage(page) {
-    if (page >= this.#totalPages - 1) return this.#maxSlideIndex;
-    return Math.min(this.#maxSlideIndex, page * this.#slidesPerGroup + 1);
+  /** Stop autoplay until play() or the play button. */
+  pause() {
+    if (!this.#autoplay) return;
+    this.#setAutoplayWanted(false);
   }
+
+  /** True when autoplay is on and the user has not stopped it. Hover and focus pauses do not count. @returns {boolean} */
+  get playing() { return this.#autoplay !== null && this.#autoplayWanted; }
 
   /** @returns {number} */
   get currentSlide() { return this.#currentSlide; }
@@ -620,28 +711,25 @@ class WCAGUICarousel extends HTMLElement {
   // --- Derived ---
 
   /** @returns {boolean} */
-  get #isAtStart() { return this.#currentPage <= 0; }
+  get #isAtStart() { return !this.#looping && this.#currentSlide <= 1; }
   /** @returns {boolean} */
-  get #isAtEnd() { return this.#currentPage >= this.#totalPages - 1; }
+  get #isAtEnd() { return !this.#looping && this.#currentSlide >= this.#maxSlideIndex; }
+  /** True while the track holds clones (loop on and enough slides). @returns {boolean} */
+  get #looping() { return this.#cloneCount > 0; }
   /** @returns {number} */
   get #maxSlideIndex() {
     return Math.max(1, Math.floor(this.#totalSlides - this.#slidesPerView + 1));
   }
   /** @returns {number} */
   get #totalPages() {
-    return Math.max(
-      1,
-      Math.ceil((this.#totalSlides - this.#slidesPerView) / this.#slidesPerGroup) + 1
-    );
+    if (this.#looping) return Math.max(0, Math.ceil(this.#totalSlides / this.#slidesPerGroup));
+    // Count from the last slide that can start a view (#maxSlideIndex floors a
+    // fractional slides-per-view), so a peeking view doesn't add an unreachable page.
+    if (this.#totalSlides === 0) return 0;
+    return Math.ceil((this.#maxSlideIndex - 1) / this.#slidesPerGroup) + 1;
   }
   /** @returns {number} */
   get #currentPage() {
-    // Derived from the slide position so it stays correct after user swipes
-    // (which set #currentSlide directly). The last reachable slide maps to the
-    // last page even when the final group is partial.
-    if (this.#currentSlide >= this.#maxSlideIndex) {
-      return this.#totalPages - 1;
-    }
     return Math.min(
       this.#totalPages - 1,
       Math.max(0, Math.round((this.#currentSlide - 1) / this.#slidesPerGroup))
@@ -656,6 +744,7 @@ class WCAGUICarousel extends HTMLElement {
     this.#updateButtonStates();
     this.#updateStatus();
     this.#updateControlsRowState();
+    this.#scheduleAutoplay();
   }
 
   // --- Config parsing ---
@@ -769,7 +858,8 @@ class WCAGUICarousel extends HTMLElement {
 
     const paginationOn = this.#pagination !== null;
     const grouped = this.#grouped;
-    const showRow = paginationOn || grouped;
+    const autoplayButtonOn = this.#autoplay !== null && this.#autoplay.button !== false;
+    const showRow = paginationOn || grouped || autoplayButtonOn;
 
     row.hidden = !showRow;
     if (!showRow) {
@@ -778,14 +868,21 @@ class WCAGUICarousel extends HTMLElement {
       this.#fraction = null;
       this.#groupedPrev = null;
       this.#groupedNext = null;
+      this.#autoplayButton = null;
       return;
     }
 
     row.replaceChildren();
+    this.#autoplayButton = null;
     this.#dotIndicator = null;
     this.#fraction = null;
     this.#groupedPrev = null;
     this.#groupedNext = null;
+
+    if (autoplayButtonOn) {
+      this.#autoplayButton = this.#makeAutoplayButton();
+      row.appendChild(this.#autoplayButton);
+    }
 
     if (grouped) {
       this.#groupedPrev = this.#makeGroupedButton("prev");
@@ -830,7 +927,10 @@ class WCAGUICarousel extends HTMLElement {
       btn.appendChild(svg);
     }
 
-    btn.addEventListener("click", () => (dir === "prev" ? this.prev() : this.next()));
+    btn.addEventListener("click", () => {
+      this.#userInteracted();
+      if (dir === "prev") this.prev(); else this.next();
+    });
     return btn;
   }
 
@@ -865,6 +965,14 @@ class WCAGUICarousel extends HTMLElement {
   }
 
   #updateControlsRowState() {
+    const row = this.#controlsRow;
+
+    // Nothing to page through: no dots, no grouped arrows, no pause button, so no row and no gap.
+    // An empty row stays hidden whatever the page count is.
+    if (row) {
+      row.hidden = row.childElementCount === 0 || this.#totalPages <= 1;
+    }
+
     if (this.#dotIndicator) {
       this.#dotIndicator.setAttribute("count", String(this.#totalPages));
       this.#dotIndicator.setAttribute("active-index", String(this.#currentPage));
@@ -874,15 +982,373 @@ class WCAGUICarousel extends HTMLElement {
     if (this.#groupedNext) this.#groupedNext.disabled = this.#isAtEnd;
   }
 
-  // --- Slides ---
+  // --- Autoplay ---
+
+  /**
+   * `autoplay` (or `autoplay="true"`) uses the defaults, a bare number sets the delay in
+   * milliseconds, and a JSON object sets any AutoplayOptions field.
+   * @param {string | null} raw
+   * @returns {AutoplayOptions | null}
+   */
+  #parseAutoplay(raw) {
+    if (raw === null || raw === "false") return null;
+    /** @type {AutoplayOptions} */
+    const defaults = {
+      delay: 5000,
+      pauseOnHover: true,
+      pauseOnFocus: true,
+      stopOnInteraction: true,
+      stopOnLastSlide: false,
+      reverse: false,
+      button: true,
+    };
+    const text = raw.trim();
+    let config = {};
+    if (/^\d+(\.\d+)?$/.test(text)) {
+      config = { delay: Number(text) };
+    } else if (text !== "" && text !== "true") {
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === "object") config = parsed;
+      } catch {
+        config = {};
+      }
+    }
+    const merged = { ...defaults, ...config };
+    const delay = Number(merged.delay);
+    merged.delay = Number.isFinite(delay) ? Math.max(500, delay) : defaults.delay;
+    return merged;
+  }
+
+  /** @returns {boolean} */
+  #prefersReducedMotion() {
+    return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  /** @param {AbortSignal} signal */
+  #setupAutoplay(signal) {
+    this.#autoplayWanted = !this.#prefersReducedMotion();
+    this.#autoplayHover = false;
+    this.#autoplayFocus = false;
+    this.#autoplayOffscreen = false;
+
+    // Mouse and pen only: a touch "hover" never ends, which would freeze autoplay.
+    this.addEventListener("pointerenter", (e) => {
+      if (e.pointerType === "touch") return;
+      this.#autoplayHover = true;
+      this.#scheduleAutoplay();
+    }, { signal });
+    this.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "touch") return;
+      this.#autoplayHover = false;
+      this.#scheduleAutoplay();
+    }, { signal });
+    this.addEventListener("focusin", () => {
+      this.#autoplayFocus = true;
+      this.#scheduleAutoplay();
+    }, { signal });
+    this.addEventListener("focusout", (e) => {
+      const next = /** @type {FocusEvent} */ (e).relatedTarget;
+      if (next instanceof Node && this.contains(next)) return;
+      if (next instanceof Node && this.shadowRoot?.contains(next)) return;
+      this.#autoplayFocus = false;
+      this.#scheduleAutoplay();
+    }, { signal });
+
+    // A swipe is the user taking control.
+    this.#track?.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") this.#userInteracted();
+    }, { signal, passive: true });
+
+    document.addEventListener("visibilitychange", () => this.#scheduleAutoplay(), { signal });
+    window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (e) => {
+      if (e.matches && this.#autoplay) this.#setAutoplayWanted(false);
+    }, { signal });
+
+    this.#autoplayObserver?.disconnect();
+    this.#autoplayObserver = new IntersectionObserver((entries) => {
+      const last = entries[entries.length - 1];
+      this.#autoplayOffscreen = !last.isIntersecting;
+      this.#scheduleAutoplay();
+    });
+    this.#autoplayObserver.observe(this);
+
+    this.#updateAutoplayLive();
+  }
+
+  /** @returns {boolean} */
+  #autoplayActive() {
+    const config = this.#autoplay;
+    if (!config || !this.#autoplayWanted) return false;
+    if (this.#autoplayOffscreen || document.visibilityState === "hidden") return false;
+    if (config.pauseOnHover !== false && this.#autoplayHover) return false;
+    if (config.pauseOnFocus !== false && this.#autoplayFocus) return false;
+    return this.#totalPages > 1 || (!this.#looping && this.#totalSlides > 1 && this.#maxSlideIndex > 1);
+  }
+
+  #clearAutoplayTimer() {
+    if (this.#autoplayTimer) clearTimeout(this.#autoplayTimer);
+    this.#autoplayTimer = 0;
+  }
+
+  /** (Re)start the countdown to the next slide, or cancel it if autoplay should not run. */
+  #scheduleAutoplay() {
+    this.#clearAutoplayTimer();
+    if (!this.#autoplayActive() || !this.#autoplay) return;
+    this.#autoplayTimer = window.setTimeout(this.#autoplayStep, this.#autoplay.delay);
+  }
+
+  #autoplayStep = () => {
+    this.#autoplayTimer = 0;
+    const config = this.#autoplay;
+    if (!config || !this.#autoplayActive()) return;
+
+    if (this.#looping) {
+      if (config.reverse) this.prev(); else this.next();
+    } else if (config.reverse) {
+      if (this.#isAtStart) this.goTo(this.#maxSlideIndex); else this.prev();
+    } else if (this.#isAtEnd) {
+      if (config.stopOnLastSlide) { this.#setAutoplayWanted(false); return; }
+      this.goTo(1);
+    } else {
+      this.next();
+    }
+    this.#scheduleAutoplay();
+  };
+
+  /** The user took control: stop for good, unless `stopOnInteraction` is off. */
+  #userInteracted() {
+    if (this.#autoplay && this.#autoplay.stopOnInteraction !== false) this.#setAutoplayWanted(false);
+  }
+
+  /** @param {boolean} wanted */
+  #setAutoplayWanted(wanted) {
+    if (this.#autoplayWanted === wanted) return;
+    this.#autoplayWanted = wanted;
+    if (wanted) {
+      // Pressing play is an explicit choice, so it overrides a hover or focus pause
+      // that is still in effect. Both are re-armed by the next enter or focus.
+      this.#autoplayHover = false;
+      this.#autoplayFocus = false;
+    }
+    this.#updateAutoplayButton();
+    this.#updateAutoplayLive();
+    this.#scheduleAutoplay();
+    this.dispatchEvent(new CustomEvent("autoplaychange", {
+      detail: { playing: wanted },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  /**
+   * While slides rotate on their own the "Slide x of y" status must stay silent, or a
+   * screen reader would announce every change. It speaks again once autoplay stops.
+   */
+  #updateAutoplayLive() {
+    this.#status?.setAttribute("aria-live", this.#autoplay && this.#autoplayWanted ? "off" : "polite");
+  }
+
+  /** @returns {HTMLButtonElement} */
+  #makeAutoplayButton() {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "autoplay-button";
+    btn.setAttribute("part", "button button-autoplay");
+    btn.setAttribute("aria-controls", this.#trackId);
+    btn.addEventListener("click", () => {
+      this.#setAutoplayWanted(!this.#autoplayWanted);
+    });
+    this.#autoplayButton = btn;
+    this.#updateAutoplayButton();
+    return btn;
+  }
+
+  #updateAutoplayButton() {
+    const btn = this.#autoplayButton;
+    if (!btn) return;
+    const playing = this.#autoplayWanted;
+    btn.setAttribute("aria-label", playing ? "Pause automatic slide show" : "Start automatic slide show");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "20");
+    svg.setAttribute("height", "20");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.setAttribute("fill", "currentColor");
+    svg.innerHTML = playing
+      ? '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>'
+      : '<path d="M8 5.5v13l11-6.5z"/>';
+    btn.replaceChildren(svg);
+  }
+
+  // --- Loop (cloned slides) ---
+
+  /** @param {string | null} raw */
+  #parseLoop(raw) {
+    return raw !== null && raw !== "false";
+  }
+
+  /**
+   * Map any position onto a real slide: 0 -> last, total + 1 -> first, and so on.
+   * @param {number} virtualPosition
+   * @returns {number}
+   */
+  #normalize(virtualPosition) {
+    const total = this.#totalSlides;
+    return total ? ((((virtualPosition - 1) % total) + total) % total) + 1 : 1;
+  }
+
+  /**
+   * @param {HTMLElement[]} a
+   * @param {HTMLElement[]} b
+   */
+  #sameItems(a, b) {
+    return a.length === b.length && a.every((el, i) => el === b[i]);
+  }
+
+  /**
+   * Build (or remove) the clones so the track reads [clones][real slides][clones].
+   * Each side gets slides-per-view + slides-per-group clones: enough to fill the view
+   * after the last page, and to land a backward step from the first page.
+   */
+  #syncLoop() {
+    if (!this.#abortController || !this.#track) return;
+    const items = this.#slideItems();
+    const total = items.length;
+    const visible = Math.ceil(this.#slidesPerView);
+    const count = this.#loopWanted && total > 1 && total > visible
+      ? visible + this.#slidesPerGroup
+      : 0;
+
+    const unchanged = count === this.#cloneCount && this.#sameItems(items, this.#clonedFrom);
+    if (unchanged && count === 0) return;
+
+    if (!unchanged) {
+      for (const staleClone of this.querySelectorAll(":scope > [data-wcag-ui-carousel-clone]")) staleClone.remove();
+      this.#cloneCount = 0;
+
+      if (count > 0) {
+        /** @param {number} position */
+        const makeClone = (position) => {
+          const clone = /** @type {HTMLElement} */ (items[position - 1].cloneNode(true));
+          clone.setAttribute("data-wcag-ui-carousel-clone", "");
+          clone.setAttribute("aria-hidden", "true");
+          clone.setAttribute("inert", "");
+          clone.removeAttribute("id");
+          for (const el of clone.querySelectorAll("[id]")) el.removeAttribute("id");
+          /** @type {any} */ (clone).setSlidePosition?.(position, total);
+          return clone;
+        };
+        const before = [];
+        const after = [];
+        for (let offset = count; offset >= 1; offset--) before.push(makeClone(this.#normalize(1 - offset)));
+        for (let offset = 1; offset <= count; offset++) after.push(makeClone(this.#normalize(total + offset)));
+        this.prepend(...before);
+        this.append(...after);
+      }
+
+      this.#cloneCount = count;
+      this.#clonedFrom = items;
+      this.#applyEqualHeight();
+    }
+
+    // The clones moved every slide along, and a layout change moves them again, so put
+    // the track back on the current slide without animating.
+    this.#currentSlide = Math.min(
+      Math.max(1, this.#currentSlide),
+      count > 0 ? total : this.#maxSlideIndex
+    );
+    this.#jumpTo(this.#currentSlide);
+    this.#afterNavigate();
+  }
+
+  /**
+   * Move one page in a loop. Stepping past either end glides into the clones, and
+   * #settleLoop swaps back to the real slide once the track comes to rest.
+   * @param {1 | -1} dir
+   */
+  #stepLoop(dir) {
+    const pages = this.#totalPages;
+    if (pages < 2) return;
+    this.#flushWrap();
+
+    const total = this.#totalSlides;
+    const page = this.#currentPage;
+    const nextPage = (page + dir + pages) % pages;
+    const slideIndex = 1 + nextPage * this.#slidesPerGroup;
+
+    let virtualPosition = slideIndex;
+    if (dir > 0 && nextPage === 0) virtualPosition = total + 1;
+    else if (dir < 0 && page === 0) virtualPosition = slideIndex - total;
+
+    this.#currentSlide = slideIndex;
+    this.#scrollToSlide(virtualPosition);
+    this.#afterNavigate();
+  }
+
+  /** If a glide into the clones is still running, finish it instantly before moving again. */
+  #flushWrap() {
+    const target = this.#programmaticTarget;
+    if (target === null || (target >= 1 && target <= this.#totalSlides)) return;
+    this.#programmaticTarget = null;
+    if (this.#programmaticClearTimer) {
+      clearTimeout(this.#programmaticClearTimer);
+      this.#programmaticClearTimer = 0;
+    }
+    this.#jumpTo(this.#normalize(target));
+  }
+
+  /**
+   * If the track came to rest on a clone, silently swap to the real slide it copies.
+   * @param {number} virtualPosition A virtual position (see #scrollToSlide).
+   */
+  #settleLoop(virtualPosition) {
+    if (!this.#looping || (virtualPosition >= 1 && virtualPosition <= this.#totalSlides)) return;
+    this.#jumpTo(this.#normalize(virtualPosition));
+  }
+
+  /**
+   * Scroll to a position without animating.
+   * @param {number} virtualPosition
+   */
+  #jumpTo(virtualPosition) {
+    const target = this.#trackItems()[this.#cloneCount + virtualPosition - 1];
+    if (target && this.#track) {
+      this.#track.scrollTo({ left: this.#itemLeft(target), behavior: "instant" });
+    }
+  }
 
   /** @returns {HTMLElement[]} */
   #slideItems() {
     return /** @type {HTMLElement[]} */ (
       Array.from(this.children).filter(
         (el) => el.tagName.toLowerCase() === "wcag-ui-carousel-item"
+          && !el.hasAttribute("data-wcag-ui-carousel-clone")
       )
     );
+  }
+
+  /**
+   * Every item in the track, clones included, in layout order.
+   * @returns {HTMLElement[]}
+   */
+  #trackItems() {
+    return /** @type {HTMLElement[]} */ (
+      Array.from(this.children).filter(
+        (el) => el.tagName.toLowerCase() === "wcag-ui-carousel-item"
+      )
+    );
+  }
+
+  /**
+   * Where an item starts inside the track's scrolling content.
+   * @param {HTMLElement} el
+   * @returns {number}
+   */
+  #itemLeft(el) {
+    const first = this.#trackItems()[0];
+    return el.offsetLeft - (first?.offsetLeft ?? 0);
   }
 
   #indexSlides() {
@@ -897,28 +1363,29 @@ class WCAGUICarousel extends HTMLElement {
   }
 
   /**
-   * @param {number} slideIndex
+   * @param {number} virtualPosition 1..total are real slides; loop clones sit outside that range.
    * @param {ScrollBehavior} [behavior="smooth"]
    */
-  #scrollToSlide(slideIndex, behavior = "smooth") {
+  #scrollToSlide(virtualPosition, behavior = "smooth") {
     if (!this.#track) return;
-    const items = this.#slideItems();
-    const target = items[slideIndex - 1];
+    // virtualPosition: 1..total are the real slides, and in loop mode
+    // 0 and below / total + 1 and above address the clones at either end.
+    const target = this.#trackItems()[this.#cloneCount + virtualPosition - 1];
     if (!target) return;
-    // Mark this as a programmatic scroll toward slideIndex.
-    this.#programmaticTarget = slideIndex;
+    // Mark this as a programmatic scroll toward virtualPosition.
+    this.#programmaticTarget = virtualPosition;
     // Safety net: a no-movement scroll (already at target) fires no scrollend,
     // which would leave the guard stuck. Clear it after the animation window.
     if (this.#programmaticClearTimer) clearTimeout(this.#programmaticClearTimer);
     this.#programmaticClearTimer = window.setTimeout(() => {
-      this.#programmaticTarget = -1;
+      this.#programmaticTarget = null;
       this.#programmaticClearTimer = 0;
     }, 600);
-    if (slideIndex >= this.#maxSlideIndex) {
+    if (!this.#looping && virtualPosition >= this.#maxSlideIndex) {
       this.#track.scrollTo({ left: this.#track.scrollWidth, behavior });
       return;
     }
-    this.#track.scrollTo({ left: target.offsetLeft, behavior });
+    this.#track.scrollTo({ left: this.#itemLeft(target), behavior });
   }
 
   #updateButtonStates() {
@@ -974,7 +1441,7 @@ class WCAGUICarousel extends HTMLElement {
     catch { console.warn("wcag-ui-carousel: invalid JSON in breakpoints attribute."); return; }
 
     this.#mediaQueries = Object.entries(config)
-      .map(([bp, cfg]) => ({ mql: window.matchMedia(`(min-width: ${bp}px)`), config: cfg }))
+      .map(([minWidth, config]) => ({ mql: window.matchMedia(`(min-width: ${minWidth}px)`), config }))
       .sort((a, b) => {
         const aW = parseInt(a.mql.media.match(/\d+/)?.[0] ?? "0", 10);
         const bW = parseInt(b.mql.media.match(/\d+/)?.[0] ?? "0", 10);
@@ -1017,6 +1484,7 @@ class WCAGUICarousel extends HTMLElement {
       this.#gap = this.#defaultGap;
     }
     this.#applyTrackCSSVars();
+    this.#syncLoop();
     this.#updateButtonStates();
     this.#renderControlsRow();
     this.#scheduleEqualHeight();
@@ -1030,9 +1498,9 @@ class WCAGUICarousel extends HTMLElement {
    */
   #resolveEqualHeightMode(raw) {
     if (raw === null) return "";
-    const v = raw.trim().toLowerCase();
-    if (v === "" || v === "auto") return v === "" ? "" : "auto";
-    if (v === "uniform") return "uniform";
+    const value = raw.trim().toLowerCase();
+    if (value === "" || value === "auto") return value === "" ? "" : "auto";
+    if (value === "uniform") return "uniform";
     return raw.trim();
   }
 
@@ -1042,8 +1510,8 @@ class WCAGUICarousel extends HTMLElement {
    */
   #resolveEqualHeightSamples(raw) {
     if (raw === null) return NaN;
-    const n = parseInt(raw, 10);
-    return Number.isFinite(n) && n > 0 ? n : NaN;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : NaN;
   }
 
   /** @returns {number} */
@@ -1056,7 +1524,7 @@ class WCAGUICarousel extends HTMLElement {
 
   /** @param {string | null} px */
   #setSlideHeights(px) {
-    for (const item of this.#slideItems()) {
+    for (const item of this.#trackItems()) {
       if (px === null) item.style.removeProperty("height");
       else item.style.height = px;
     }
@@ -1085,8 +1553,8 @@ class WCAGUICarousel extends HTMLElement {
   #sampleLeadingImages() {
     this.#clearEqualHeightImages();
     const items = this.#slideItems();
-    const n = this.#effectiveEqualHeightSamples();
-    for (let i = 0; i < n && i < items.length; i++) {
+    const sampleCount = this.#effectiveEqualHeightSamples();
+    for (let i = 0; i < sampleCount && i < items.length; i++) {
       for (const img of items[i].querySelectorAll("img")) {
         this.#trackEqualHeightImage(/** @type {HTMLImageElement} */ (img));
       }
@@ -1125,28 +1593,28 @@ class WCAGUICarousel extends HTMLElement {
     if (this.#equalHeight !== "uniform") return;
     const items = this.#slideItems();
     if (items.length === 0) return;
-    for (const item of items) item.style.removeProperty("height");
+    for (const item of this.#trackItems()) item.style.removeProperty("height");
 
-    const n = this.#effectiveEqualHeightSamples();
+    const sampleCount = this.#effectiveEqualHeightSamples();
     /** @type {number[]} */
     const heights = [];
-    for (let i = 0; i < n && i < items.length; i++) {
-      const h = items[i].getBoundingClientRect().height;
-      if (h > 0) heights.push(h);
+    for (let i = 0; i < sampleCount && i < items.length; i++) {
+      const height = items[i].getBoundingClientRect().height;
+      if (height > 0) heights.push(height);
     }
     if (heights.length === 0) return;
 
     /** @type {Map<number, number>} */
     const counts = new Map();
-    for (const h of heights) counts.set(h, (counts.get(h) ?? 0) + 1);
+    for (const height of heights) counts.set(height, (counts.get(height) ?? 0) + 1);
 
     const tallest = Math.max(...heights);
     let bestHeight = tallest;
     let bestCount = 0;
     let tie = false;
-    for (const [h, count] of counts) {
-      if (count > bestCount) { bestCount = count; bestHeight = h; tie = false; }
-      else if (count === bestCount && h !== bestHeight) tie = true;
+    for (const [height, count] of counts) {
+      if (count > bestCount) { bestCount = count; bestHeight = height; tie = false; }
+      else if (count === bestCount && height !== bestHeight) tie = true;
     }
     const chosen = bestCount <= 1 || tie ? tallest : bestHeight;
     this.#setSlideHeights(`${Math.ceil(chosen)}px`);
@@ -1161,67 +1629,80 @@ class WCAGUICarousel extends HTMLElement {
 
   #onScrollSettled = () => {
     if (!this.#track) return;
-    const items = this.#slideItems();
-    if (items.length === 0) return;
+    if (this.#slideItems().length === 0) return;
+
+    // Where the track actually rests: a virtual position (see #scrollToSlide).
+    const landedPosition = this.#nearestPosition();
 
     // Programmatic scroll in flight: #currentSlide was already set by the click
     // handler and is the source of truth. Don't overwrite it from a mid-flight
     // reading (that desyncs the dots). If the smooth scroll settled SHORT of the
     // target — which happens when rapid clicks restart the animation faster than
     // it completes — re-issue the scroll so the track finishes the trip.
-    if (this.#programmaticTarget !== -1) {
-      const landed = this.#nearestSlide();
-      if (landed === this.#programmaticTarget) {
-        this.#programmaticTarget = -1;
+    if (this.#programmaticTarget !== null) {
+      if (landedPosition === this.#programmaticTarget) {
+        this.#programmaticTarget = null;
         if (this.#programmaticClearTimer) {
           clearTimeout(this.#programmaticClearTimer);
           this.#programmaticClearTimer = 0;
         }
+        this.#settleLoop(landedPosition);
+        this.#scheduleAutoplay();
       } else {
         this.#scrollToSlide(this.#programmaticTarget);
       }
       return;
     }
 
-    // No programmatic scroll: user swipe/drag. Adopt the nearest settled slide.
-    const newSlide = this.#nearestSlide();
+    // No programmatic scroll: user swipe/drag. Adopt the nearest settled slide, and
+    // if that is a clone, swap to the real slide it copies.
+    const newSlide = this.#looping ? this.#normalize(landedPosition) : landedPosition;
+    this.#settleLoop(landedPosition);
     if (newSlide !== this.#currentSlide) {
       this.#currentSlide = newSlide;
       this.#updateButtonStates();
       this.#updateStatus();
       this.#updateControlsRowState();
     }
+    this.#scheduleAutoplay();
   };
 
   /**
-   * The 1-based slide whose offsetLeft is closest to the current scrollLeft.
+   * The virtual position (see #scrollToSlide) whose item starts closest to the
+   * current scrollLeft.
    * @returns {number}
    */
-  #nearestSlide() {
+  #nearestPosition() {
     const track = this.#track;
     if (!track) return this.#currentSlide;
-    const items = this.#slideItems();
+    const items = this.#trackItems();
     if (items.length === 0) return this.#currentSlide;
+    const base = items[0].offsetLeft;
     const scrollLeft = track.scrollLeft;
     let nearest = 0;
     let nearestDistance = Infinity;
     items.forEach((item, i) => {
-      const d = Math.abs(item.offsetLeft - scrollLeft);
-      if (d < nearestDistance) { nearestDistance = d; nearest = i; }
+      const distance = Math.abs(item.offsetLeft - base - scrollLeft);
+      if (distance < nearestDistance) { nearestDistance = distance; nearest = i; }
     });
-    return nearest + 1;
+    return nearest - this.#cloneCount + 1;
   }
 
   #onSlotChange = () => {
     customElements.whenDefined("wcag-ui-carousel-item").then(() => {
+      // Our own clones also fire slotchange. Only react when the real slides changed.
+      const items = this.#slideItems();
+      if (this.#sameItems(items, this.#knownItems)) return;
+      this.#knownItems = items;
       this.#indexSlides();
       this.#setupIntersectionObserver();
+      this.#syncLoop();
       this.#renderControlsRow();
       this.#applyEqualHeight();
     });
   };
 }
 
-if (typeof customElements !== "undefined" && !customElements.get("wcag-ui-carousel")) {
+if (!customElements.get("wcag-ui-carousel")) {
   customElements.define("wcag-ui-carousel", WCAGUICarousel);
 }

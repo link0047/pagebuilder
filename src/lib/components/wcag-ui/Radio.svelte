@@ -231,6 +231,11 @@
   }
 
   /* ── States ── */
+  /* The ring is drawn on the icon below. The input is hidden, so its own outline would float away from it. */
+  .wcag-ui-radio__input:focus-visible {
+    outline: none;
+  }
+
   .wcag-ui-radio__input:disabled {
     cursor: not-allowed;
   }

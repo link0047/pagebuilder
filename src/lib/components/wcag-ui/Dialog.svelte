@@ -82,7 +82,7 @@
   {#if hasBackdrop}
     <Backdrop {open} />
   {/if}
-  <div class="wcag-ui-dialog-wrapper" class:wcag-ui-dialog-wrapper--open={open}>
+  <div class="wcag-ui-dialog-wrapper" class:wcag-ui-dialog-wrapper--open={open} inert={!open}>
     <div
       bind:this={ref}
       {id}

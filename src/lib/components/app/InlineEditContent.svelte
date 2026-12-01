@@ -10,10 +10,10 @@
   let { editor, value }: Props = $props();
 </script>
 
-<span class="wcag-ui-inline-edit" data-editing={editor.isEditing || undefined}>
+<span class="app-inline-edit" data-editing={editor.isEditing || undefined}>
   <!-- Also sizes the button: it shows the draft while editing so the button grows with the text. -->
   <span
-    class="wcag-ui-inline-edit__text"
+    class="app-inline-edit__text"
     id={editor.textId}
     aria-hidden={editor.isEditing || undefined}
   >
@@ -23,7 +23,7 @@
     bind:this={editor.inputRef}
     bind:value={editor.draft}
     type="text"
-    class="wcag-ui-inline-edit__input"
+    class="app-inline-edit__input"
     aria-labelledby={editor.textId}
     aria-hidden={editor.isEditing ? undefined : true}
     tabindex={editor.isEditing ? 0 : -1}
@@ -34,26 +34,26 @@
 
 <style>
   :root {
-    --wcag-ui-inline-edit-border-radius: 0.125rem;
-    --wcag-ui-inline-edit-outline-width: 2px;
-    --wcag-ui-inline-edit-outline-offset: 2px;
-    --wcag-ui-inline-edit-focus-color: var(--wcag-ui-focus-color, #007acc);
+    --app-inline-edit-border-radius: 0.125rem;
+    --app-inline-edit-outline-width: 2px;
+    --app-inline-edit-outline-offset: 2px;
+    --app-inline-edit-focus-color: var(--wcag-ui-focus-color, #007acc);
   }
 
-  .wcag-ui-inline-edit__text {
+  .app-inline-edit__text {
     font-size: inherit;
   }
 
-  .wcag-ui-inline-edit__input {
+  .app-inline-edit__input {
     position: absolute;
     inset: 0;
     pointer-events: none;
     opacity: 0;
     z-index: -1;
     border: none;
-    border-radius: var(--wcag-ui-inline-edit-border-radius);
-    outline: var(--wcag-ui-inline-edit-outline-width) solid currentcolor;
-    outline-offset: var(--wcag-ui-inline-edit-outline-offset);
+    border-radius: var(--app-inline-edit-border-radius);
+    outline: var(--app-inline-edit-outline-width) solid currentcolor;
+    outline-offset: var(--app-inline-edit-outline-offset);
     color: inherit;
     font-family: inherit;
     font-size: inherit;
@@ -63,17 +63,17 @@
     margin: 0;
   }
 
-  [data-editing] .wcag-ui-inline-edit__text {
+  [data-editing] .app-inline-edit__text {
     opacity: 0;
   }
 
-  [data-editing] .wcag-ui-inline-edit__input {
+  [data-editing] .app-inline-edit__input {
     opacity: 1;
     pointer-events: unset;
     z-index: 1;
   }
 
-  [data-editing] .wcag-ui-inline-edit__input:focus {
-    outline-color: var(--wcag-ui-inline-edit-focus-color);
+  [data-editing] .app-inline-edit__input:focus {
+    outline-color: var(--app-inline-edit-focus-color);
   }
 </style>

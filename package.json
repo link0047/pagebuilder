@@ -14,18 +14,18 @@
 		"test": "node --env-file=.env scripts/migrate-heading.js --build 790b0c8d-4400-4ded-94a4-64112c392560"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-vercel": "^7.0.1",
-		"@sveltejs/kit": "^3.1.0",
+		"@sveltejs/adapter-vercel": "^7.0.3",
+		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
-		"@types/node": "^26.6.5",
-		"browserslist": "^4.29.4",
+		"@types/node": "^26.6.6",
+		"browserslist": "^4.29.5",
 		"minify-literals": "^2.2.0",
 		"netstorageapi": "^1.1.5",
-		"svelte": "^5.57.2",
-		"svelte-check": "^4.7.7",
+		"svelte": "^5.57.3",
+		"svelte-check": "^4.7.8",
 		"terser": "^5.51.2",
 		"typescript": "^6.0.3",
-		"vite": "^8.3.5"
+		"vite": "^8.3.8"
 	},
 	"packageManager": "pnpm@12.0.0",
 	"dependencies": {
@@ -35,10 +35,15 @@
 		"dompurify": "^3.4.17",
 		"html-minifier-terser": "^7.2.0",
 		"lightningcss": "^1.33.0",
-		"node-html-parser": "^9.0.5",
-		"purgecss": "^8.0.0",
-		"resend": "^6.34.1",
+		"node-html-parser": "^9.0.7",
+		"purgecss": "^9.1.0",
+		"resend": "^6.38.0",
 		"svelte-preprocess": "^6.0.5",
 		"valibot": "^1.5.0"
+	},
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*",
+		"#styles/*": "./src/styles/*"
 	}
 }

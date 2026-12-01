@@ -1,4 +1,13 @@
-export {};
+import { BREAKPOINTS } from "#lib/constants/breakpoints.js";
+
+// A free-form item carries one of these classes (Text, Heading, Offer Callout, CTA Group / CTA).
+const FREEFORM_SELECTOR = ".spn-ui-freeform, .spn-ui-cta-link--free";
+
+/** Pixels the pointer must travel before pressing the name tag becomes a drag. */
+const DRAG_THRESHOLD = 3;
+
+const clamp = (/** @type {number} */ value) => Math.min(100, Math.max(0, value));
+const round = (/** @type {number} */ value) => Math.round(value * 10) / 10;
 
 class PageBuilderOverlay extends HTMLElement {
   static #template = document.createElement("template");
@@ -56,6 +65,130 @@ class PageBuilderOverlay extends HTMLElement {
           line-height: 1;
         }
 
+        /* The name tag is the handle for dragging a free-form item. The rest of the overlay lets clicks through. */
+        :host([draggable-label]) .overlay__label {
+          pointer-events: auto;
+          cursor: grab;
+          touch-action: none;
+          user-select: none;
+        }
+
+        :host([dragging]) .overlay__label {
+          cursor: grabbing;
+        }
+
+        /* ── Add section: a plus on the top and bottom edge of a section, a pill on hover ── */
+        .add {
+          position: absolute;
+          left: 50%;
+          z-index: 1;
+          display: none;
+          align-items: center;
+          justify-content: center;
+          box-sizing: border-box;
+          height: 1.75rem;
+          min-width: 1.75rem;
+          padding: 0;
+          border: 0;
+          border-radius: 999px;
+          background: var(--overlay-color);
+          color: #fff;
+          font: 500 .8125rem/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+          white-space: nowrap;
+          cursor: pointer;
+          pointer-events: auto;
+          transform: translate(-50%, -50%);
+          transition: background-color .15s ease, padding .15s ease;
+        }
+
+        .add--top { top: var(--add-top, 0px); }
+        .add--bottom { top: 100%; }
+
+        .add svg {
+          width: 1rem;
+          height: 1rem;
+          fill: none;
+          stroke: currentColor;
+          stroke-width: 2.2;
+          stroke-linecap: round;
+        }
+
+        .add__text { display: none; }
+
+        /* The button whose Add section is open stays a pill until the popover closes */
+        .add:is(:hover, :focus-visible),
+        :host([adding="above"]) .add--top,
+        :host([adding="below"]) .add--bottom {
+          padding-inline: .875rem;
+          background: #3d3d3d;
+          color: #e8e8e8;
+        }
+
+        .add:is(:hover, :focus-visible) svg,
+        :host([adding="above"]) .add--top svg,
+        :host([adding="below"]) .add--bottom svg { display: none; }
+        .add:is(:hover, :focus-visible) .add__text,
+        :host([adding="above"]) .add--top .add__text,
+        :host([adding="below"]) .add--bottom .add__text { display: inline; }
+
+        .add:focus-visible {
+          outline: 2px solid #fff;
+          outline-offset: 2px;
+          box-shadow: 0 0 0 4px var(--overlay-color);
+        }
+
+        :host([show-add]) .add { display: flex; }
+
+        /* ── Section actions under a selected section ── */
+        .actions {
+          position: absolute;
+          left: 50%;
+          top: var(--bar-top, calc(100% + .75rem));
+          z-index: 1;
+          display: none;
+          gap: .25rem;
+          padding: .25rem;
+          background: #fff;
+          border-radius: 999px;
+          box-shadow: 0 2px 12px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .06);
+          pointer-events: auto;
+          transform: translateX(-50%);
+        }
+
+        :host([show-actions]) .actions { display: flex; }
+
+        .actions button {
+          display: grid;
+          place-items: center;
+          width: 2rem;
+          height: 2rem;
+          padding: 0;
+          border: 0;
+          border-radius: 50%;
+          background: transparent;
+          color: #212121;
+          cursor: pointer;
+        }
+
+        .actions button:hover { background: #eef0f3; }
+        .actions button:focus-visible { outline: 2px solid var(--overlay-color); outline-offset: -2px; }
+        .actions [data-action="delete"] { color: #d92d20; }
+        .actions [data-action="delete"]:hover { background: #fdecea; }
+
+        .actions svg {
+          width: 1.125rem;
+          height: 1.125rem;
+          fill: none;
+          stroke: currentColor;
+          stroke-width: 1.8;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+        }
+
+        /* The toggle shows the action it will do: eye-off to hide, eye to show */
+        :host([element-hidden]) .icon-hide,
+        :host(:not([element-hidden])) .icon-show { display: none; }
+
         :host([mode="selected"]) :is(.overlay__label, .overlay__border) {
           --overlay-color: #005bd3;
         }
@@ -68,6 +201,26 @@ class PageBuilderOverlay extends HTMLElement {
           <span class="overlay__label-text"></span>
         </div>
       </div>
+      <button type="button" class="add add--top" data-add="above" aria-label="Add section above">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <span class="add__text">Add section</span>
+      </button>
+      <button type="button" class="add add--bottom" data-add="below" aria-label="Add section below">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <span class="add__text">Add section</span>
+      </button>
+      <div class="actions" role="toolbar" aria-label="Section actions">
+        <button type="button" data-action="duplicate" aria-label="Duplicate section" title="Duplicate">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" /></svg>
+        </button>
+        <button type="button" data-action="toggle-hidden" aria-label="Hide section" title="Hide">
+          <svg class="icon-hide" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /><path d="M3 3l18 18" /></svg>
+          <svg class="icon-show" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+        </button>
+        <button type="button" data-action="delete" aria-label="Delete section" title="Delete">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg>
+        </button>
+      </div>
     `;
   }
 
@@ -77,17 +230,35 @@ class PageBuilderOverlay extends HTMLElement {
   #hoveredPath = null;
   /** @type {string | null} */
   #selectedPath = null;
+  /** The section Add section is open for. It keeps the box and its plus buttons up while the popover is open. @type {string | null} */
+  #lockedPath = null;
   /** @type {HTMLSpanElement | null} */
   #labelText = null;
   /** @type {ResizeObserver | null} */
   #resizeObserver = null;
+  /** @type {HTMLElement | null} */
+  #label = null;
+  /**
+   * A drag of the name tag, or null. `x` and `y` are where the item was, as a percentage of the free space
+   * in its container; `freeX` and `freeY` are that free space in px (container minus item).
+   * @type {{ pointerId: number, path: string, startX: number, startY: number, x: number | null, y: number | null,
+   *   freeX: number, freeY: number, started: boolean } | null}
+   */
+  #drag = null;
+  /** @type {{ x: number | null, y: number | null, start: boolean } | null} */
+  #pendingMove = null;
+  #frame = 0;
 
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
     root.appendChild(PageBuilderOverlay.#template.content.cloneNode(true));
     this.#labelText = /** @type {HTMLSpanElement} */ (root.querySelector(".overlay__label-text"));
+    this.#label = /** @type {HTMLElement} */ (root.querySelector(".overlay__label"));
   }
+
+  /** Which plus button last opened Add section, "above" or "below". */
+  #lastAdd = "below";
 
   connectedCallback() {
     this.#abortController = new AbortController();
@@ -95,7 +266,36 @@ class PageBuilderOverlay extends HTMLElement {
 
     window.addEventListener("message", this.#onMessage, { signal });
     window.addEventListener("scroll", this.#reposition, { signal, passive: true });
+    // The editor's Add section popover is anchored to a spot in this frame, so it closes when the page moves.
+    window.addEventListener("scroll", () => window.parent.postMessage({ type: "preview-scroll" }, window.location.origin), { signal, passive: true });
     window.addEventListener("resize", this.#reposition, { signal, passive: true });
+
+    // Add section and the section actions. Each press stays inside the overlay: it is not a click on the page.
+    const root = /** @type {ShadowRoot} */ (this.shadowRoot);
+    for (const button of root.querySelectorAll("[data-add]")) {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.#addSection(/** @type {HTMLElement} */ (button));
+      }, { signal });
+    }
+    for (const button of root.querySelectorAll("[data-action]")) {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.#sectionAction(/** @type {HTMLElement} */ (button).dataset.action ?? "");
+      }, { signal });
+    }
+
+    const label = this.#label;
+    if (label) {
+      label.addEventListener("pointerdown", this.#onLabelDown, { signal });
+      label.addEventListener("pointermove", this.#onLabelMove, { signal });
+      label.addEventListener("pointerup", this.#onLabelEnd, { signal });
+      label.addEventListener("pointercancel", this.#onLabelEnd, { signal });
+      // A press on the tag is not a click on the page: don't let it select, deselect or follow anything
+      label.addEventListener("click", (event) => event.stopPropagation(), { signal });
+      // No text selection while dragging
+      label.addEventListener("selectstart", (event) => this.#drag && event.preventDefault(), { signal });
+    }
   }
 
   disconnectedCallback() {
@@ -113,16 +313,203 @@ class PageBuilderOverlay extends HTMLElement {
       this.#update();
     }
 
+    // The tree changed (a free-form item was dragged, a value was edited): the box may have moved.
+    // Wait a frame so the page has rendered the new tree first.
+    if (event.data?.type === "tree-update" && this.hasAttribute("active")) {
+      requestAnimationFrame(this.#reposition);
+    }
+
+    // The editor is view-only: nothing here may change the page
+    if (event.data?.type === "preview-readonly") {
+      this.toggleAttribute("readonly", Boolean(event.data.value));
+      this.#update();
+    }
+
+    // Inspect is off, or the editor is view-only: no overlay at all
+    if (event.data?.type === "preview-overlay") {
+      this.toggleAttribute("overlay-off", !event.data.value);
+      this.#update();
+    }
+
+    // Add section opened or closed in the editor. While it is open the section and the pressed plus stay as they are.
+    if (event.data?.type === "preview-adding") {
+      const edge = event.data.edge;
+      if (edge === "top" || edge === "bottom") {
+        this.#lockedPath = this.#selectedPath ?? this.#hoveredPath;
+        this.setAttribute("adding", edge === "top" ? "above" : "below");
+      } else {
+        // Closed: the section stays shown until the pointer moves on, so focus has a button to return to
+        if (!this.#selectedPath) this.#hoveredPath = this.#lockedPath;
+        this.#lockedPath = null;
+        this.removeAttribute("adding");
+      }
+      this.#update();
+    }
+
+    if (event.data?.type === "preview-focus-add") {
+      this.#focusAdd();
+    }
+
     if (event.data?.type === "preview-select") {
       this.#selectedPath = event.data.path ?? null;
       this.#update();
     }
   };
 
+  /** A section is a direct child of the page: its path is one number, "2". */
+  #sectionIndex() {
+    const path = this.#lockedPath ?? this.#selectedPath ?? this.#hoveredPath;
+    return path !== null && /^\d+$/.test(path) ? Number(path) : null;
+  }
+
+  /**
+   * Asks the editor to open Add section at this button. The rect is the button's place in this frame, so the
+   * editor can anchor its popover to it.
+   * @param {HTMLElement} button
+   */
+  #addSection(button) {
+    const index = this.#sectionIndex();
+    if (index === null || this.hasAttribute("readonly")) return;
+    const below = button.dataset.add === "below";
+    this.#lastAdd = button.dataset.add ?? "below";
+    const { left, top, width, height } = button.getBoundingClientRect();
+    window.parent.postMessage(
+      { type: "preview-add-section", index: below ? index + 1 : index, edge: below ? "bottom" : "top", rect: { left, top, width, height } },
+      window.location.origin
+    );
+  }
+
+  /** The popover closed without adding anything: put focus back on the plus button that opened it. */
+  #focusAdd() {
+    const index = this.#sectionIndex();
+    if (index === null) return;
+    const button = /** @type {HTMLElement | null} */ (this.shadowRoot?.querySelector(`[data-add="${this.#lastAdd}"]`));
+    button?.focus({ preventScroll: true });
+  }
+
+  /** @param {string} action duplicate, toggle-hidden or delete */
+  #sectionAction(action) {
+    const index = this.#sectionIndex();
+    if (index === null || this.hasAttribute("readonly")) return;
+    window.parent.postMessage({ type: "preview-action", action, path: String(index) }, window.location.origin);
+  }
+
+  /** The element a path points at, and the free-form element inside or around it, if it is one. */
+  #targets(/** @type {string | null} */ path) {
+    if (!path) return null;
+    const el = /** @type {HTMLElement | null} */ (document.querySelector(`[data-component-path="${path}"]`));
+    if (!el) return null;
+    const free = /** @type {HTMLElement | null} */ (el.closest(FREEFORM_SELECTOR) ?? el.querySelector(FREEFORM_SELECTOR));
+    return { el, free };
+  }
+
+  #device() {
+    const width = window.innerWidth;
+    if (width >= BREAKPOINTS.desktop) return "desktop";
+    if (width >= BREAKPOINTS.tablet) return "tablet";
+    return "mobile";
+  }
+
+  #onLabelDown = (/** @type {PointerEvent} */ event) => {
+    if (event.button !== 0 || !event.isPrimary || this.#drag) return;
+    if (!this.hasAttribute("draggable-label")) return;
+
+    const path = this.#selectedPath ?? this.#hoveredPath;
+    const free = this.#targets(path)?.free;
+    const container = /** @type {HTMLElement | null} */ (free?.offsetParent ?? null);
+    if (!path || !free || !container) return;
+
+    // The item's container: its positioned ancestor, which is what its percentages are measured against.
+    // With none, the item is placed against the page itself.
+    const page = container === document.body || container === document.documentElement;
+    const box = free.getBoundingClientRect();
+    const left = page ? -window.scrollX : container.getBoundingClientRect().left + container.clientLeft;
+    const top = page ? -window.scrollY : container.getBoundingClientRect().top + container.clientTop;
+    const width = page ? document.documentElement.clientWidth : container.clientWidth;
+    const height = page ? document.documentElement.clientHeight : container.clientHeight;
+    const freeX = width - free.offsetWidth;
+    const freeY = height - free.offsetHeight;
+
+    event.preventDefault();
+    this.#label?.setPointerCapture(event.pointerId);
+
+    this.#drag = {
+      pointerId: event.pointerId,
+      path,
+      startX: event.clientX,
+      startY: event.clientY,
+      // Where the item is now. An axis with no free space (it fills the container) can't move.
+      x: freeX >= 1 ? clamp(((box.left - left) / freeX) * 100) : null,
+      y: freeY >= 1 ? clamp(((box.top - top) / freeY) * 100) : null,
+      freeX,
+      freeY,
+      started: false,
+    };
+  };
+
+  #onLabelMove = (/** @type {PointerEvent} */ event) => {
+    const drag = this.#drag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+
+    if (!drag.started) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      drag.started = true;
+      this.setAttribute("dragging", "");
+      // The first move selects the item and opens its properties
+      this.#send({ x: drag.x, y: drag.y, start: true });
+    }
+
+    this.#send({
+      x: drag.x === null ? null : round(clamp(drag.x + (dx / drag.freeX) * 100)),
+      y: drag.y === null ? null : round(clamp(drag.y + (dy / drag.freeY) * 100)),
+      start: false,
+    });
+  };
+
+  #onLabelEnd = (/** @type {PointerEvent} */ event) => {
+    const drag = this.#drag;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (this.#frame) cancelAnimationFrame(this.#frame);
+    this.#flush();
+    this.#drag = null;
+    this.removeAttribute("dragging");
+    if (this.#label?.hasPointerCapture(event.pointerId)) this.#label.releasePointerCapture(event.pointerId);
+  };
+
+  /** One message per frame while moving. The first move of a drag goes straight away. */
+  #send(/** @type {{ x: number | null, y: number | null, start: boolean }} */ move) {
+    this.#pendingMove = move;
+    if (move.start) {
+      this.#flush();
+    } else if (!this.#frame) {
+      this.#frame = requestAnimationFrame(() => this.#flush());
+    }
+  }
+
+  #flush() {
+    this.#frame = 0;
+    const move = this.#pendingMove;
+    const drag = this.#drag;
+    this.#pendingMove = null;
+    if (!move || !drag) return;
+    window.parent.postMessage(
+      { type: "preview-move", path: drag.path, device: this.#device(), ...move },
+      window.location.origin
+    );
+  }
+
   #update() {
+    if (this.hasAttribute("overlay-off")) {
+      this.removeAttribute("active");
+      return;
+    }
+
     // selection takes priority over hover
-    const activePath = this.#selectedPath ?? this.#hoveredPath;
-    const mode = this.#selectedPath ? "selected" : "hover";
+    const activePath = this.#lockedPath ?? this.#selectedPath ?? this.#hoveredPath;
+    const mode = this.#selectedPath === activePath ? "selected" : "hover";
 
     if (!activePath) {
       this.removeAttribute("active");
@@ -155,6 +542,30 @@ class PageBuilderOverlay extends HTMLElement {
     if (this.#labelText) {
       this.#labelText.textContent = (/** @type {HTMLElement} */ (el)).dataset.componentLabel ?? activePath;
     }
+
+    // Add buttons and actions are for sections only, and only while the page can be edited
+    const section = /^\d+$/.test(activePath);
+    const editable = !this.hasAttribute("readonly");
+    const hidden = /** @type {HTMLElement} */ (el).hasAttribute("data-component-hidden");
+    // The plus buttons are for hovering. Once a section is selected they give way to its action bar.
+    this.toggleAttribute("show-add", section && editable && (mode === "hover" || this.hasAttribute("adding")));
+    this.toggleAttribute("show-actions", section && editable && mode === "selected");
+    this.toggleAttribute("element-hidden", hidden);
+
+    const toggle = this.shadowRoot?.querySelector('[data-action="toggle-hidden"]');
+    toggle?.setAttribute("aria-label", hidden ? "Show section" : "Hide section");
+    toggle?.setAttribute("title", hidden ? "Show" : "Hide");
+
+    // Keep both inside the window: the top plus drops in when the section starts above the screen, and the
+    // action bar stays at the bottom of the window while the section's own bottom edge is off screen.
+    this.style.setProperty("--add-top", `${Math.max(0, 16 - rect.top)}px`);
+    this.style.setProperty(
+      "--bar-top",
+      `${Math.max(8, Math.min(rect.height + 12, window.innerHeight - rect.top - 56))}px`
+    );
+
+    // Only a free-form item can be moved, so only its tag is a handle
+    this.toggleAttribute("draggable-label", Boolean(this.#targets(activePath)?.free));
 
     this.setAttribute("mode", mode);
     this.setAttribute("active", "");

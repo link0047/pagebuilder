@@ -1,37 +1,32 @@
 <script lang="ts">
-  import AuthCard from "$lib/components/AuthCard.svelte";
-  import Icon from "$lib/components/Icon.svelte";
-  import Textfield from "$lib/components/Textfield.svelte";
-  import Button from "$lib/components/Button.svelte";
-  import Link from "$lib/components/Link.svelte";
-  import { forgotPassword } from "$lib/api/auth.remote";
-  import { forgotPasswordSchema } from "$lib/schema/auth";
-  import debounce from "$lib/utils/debounced";
+  import AuthCard from "#lib/components/app/AuthCard.svelte";
+  import Icon from "#lib/components/wcag-ui/Icon.svelte";
+  import Textfield from "#lib/components/wcag-ui/Textfield.svelte";
+  import Button from "#lib/components/wcag-ui/Button.svelte";
+  import Link from "#lib/components/wcag-ui/Link.svelte";
+  import { forgotPassword } from "#lib/api/auth.remote.js";
+  import { forgotPasswordSchema } from "#lib/schema/auth.js";
+  import debounce from "#lib/utils/debounced.js";
 
   const forgotPasswordForm = forgotPassword.preflight(forgotPasswordSchema);
 
   let hasSubmitted = $state(false);
   let activeField = $state<string | null>(null);
 
-  function getFieldError(fieldName: "email") {
-    const issues = forgotPasswordForm.fields[fieldName].issues?.() ||[];
+  // Returns the message to show, or undefined for no error. Textfield marks
+  // itself invalid whenever it receives an error message.
+  function getFieldError(fieldName: "email"): string | undefined {
+    if (activeField === fieldName) return undefined;
 
-    if (activeField === fieldName) {
-      return { hasError: false, message: undefined };
-    }
-
-    return {
-      hasError: issues.length > 0,
-      message: issues[0]?.message,
-    };
+    return forgotPasswordForm.fields[fieldName].issues?.()?.[0]?.message;
   }
 
   function handleSubmit() {
-		hasSubmitted = true;
-		validateInput.cancel();
- 	}
+    hasSubmitted = true;
+    validateInput.cancel();
+  }
 
- 	function handleFocusIn({ target }: FocusEvent) {
+  function handleFocusIn({ target }: FocusEvent) {
     activeField = (target as HTMLInputElement).name;
   }
 
@@ -45,17 +40,17 @@
     }
   }
 
- 	const handleEnhance = forgotPasswordForm.enhance(async ({ submit }) => {
-   	hasSubmitted = true;
-   	validateInput.cancel();
-   	await submit();
+  const handleEnhance = forgotPasswordForm.enhance(async ({ submit }) => {
+    hasSubmitted = true;
+    validateInput.cancel();
+    await submit();
   });
 
- 	const validateInput = debounce(() => {
-		if (!hasSubmitted) return;
+  const validateInput = debounce(() => {
+    if (!hasSubmitted) return;
 
-		forgotPasswordForm.validate();
- 	}, 300);
+    forgotPasswordForm.validate();
+  }, 300);
 
   const emailError = $derived(getFieldError("email"));
 </script>
@@ -66,9 +61,7 @@
 
 <AuthCard title="Forgot Password">
   {#snippet icon()}
-    <Icon size="96">
-      <use href="/favicon.svg" />
-    </Icon>
+    <Icon size="96px"><use href="/favicon.svg"></use></Icon>
   {/snippet}
   <form
     class="forgot-form"
@@ -80,16 +73,17 @@
   >
     <Textfield
       label="Email"
+      shape="curved"
+      autocomplete="email"
       {...forgotPasswordForm.fields.email.as("email")}
-      error={emailError.hasError}
-      errorMessage={emailError.message}
+      error={emailError}
     />
     <div class="forgot-form__actions">
       <Button type="submit" shape="pill" fullWidth loading={Boolean(forgotPasswordForm.pending)}>
         Reset Password
       </Button>
-      <Link href="/login">
-        <Icon size="16">
+      <Link href="/login" underline="always">
+        <Icon size="16px">
           <path d="M21,11H6.83L10.41,7.41L9,6L3,12L9,18L10.41,16.58L6.83,13H21V11Z" />
         </Icon>
         Back to Login

@@ -121,7 +121,11 @@
     --wcag-ui-segmented-padding-inline: 1rem;
     --wcag-ui-segmented-radius: 0;
     --wcag-ui-segmented-border-width: 1px;
-    --wcag-ui-segmented-track-padding: .125rem;
+    --wcag-ui-segmented-track-padding: .25rem;
+    /* Space between segments. The outlined variant also draws a divider between segments; set
+       --wcag-ui-segmented-divider-width: 0 with a gap so no stray line is left in it. The filled variant
+       starts at 2px. */
+    --wcag-ui-segmented-gap: 0;
 
     --wcag-ui-segmented-transition-duration: .2s;
     --wcag-ui-segmented-focus-width: 2px;
@@ -137,7 +141,7 @@
 
     --wcag-ui-segmented-border-color: #7a757f;
     --wcag-ui-segmented-text-color: #1d1b20;
-    --wcag-ui-segmented-track-color: #e0e0e0;
+    --wcag-ui-segmented-track-color: #f1f2f4;
     --wcag-ui-segmented-selected-bg-color: var(--wcag-ui-segmented-accent-bg-color);
     --wcag-ui-segmented-selected-text: var(--wcag-ui-segmented-accent-text);
     --wcag-ui-segmented-disabled-text-color: #909090;
@@ -169,6 +173,7 @@
     display: inline-flex;
     align-items: stretch;
     justify-self: start;
+    gap: var(--wcag-ui-segmented-gap);
     max-width: 100%;
     box-sizing: border-box;
     border-radius: var(--wcag-ui-segmented-radius);
@@ -176,6 +181,8 @@
 
   /* ── Variants ── */
   .wcag-ui-segmented--filled {
+    /* Filled segments draw no divider, so a small gap keeps the selected one from touching its neighbours. */
+    --wcag-ui-segmented-gap: 2px;
     --wcag-ui-segmented-radius: .75rem;
     --wcag-ui-segmented-text-color: #4b4b4b;
     --wcag-ui-segmented-selected-bg-color: #fff;

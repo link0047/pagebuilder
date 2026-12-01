@@ -1,12 +1,12 @@
 <script lang="ts">
-  import type { RootNode } from "$lib/components/types";
+  import type { RootNode } from "#lib/components/types.js";
   import { onMount } from "svelte";
-  import PageDocument from "$lib/components/PageDocument.svelte";
+  import PageDocument from "#lib/components/app/PageDocument.svelte";
 
   let tree = $state<RootNode | null>(null);
 
   onMount(() => {
-    import("$lib/components/web-components/pagebuilder-overlay");
+    import("#lib/components/web-components/pagebuilder-overlay.js");
 
     const overlay = document.createElement("pagebuilder-overlay");
     document.body.appendChild(overlay);
@@ -41,36 +41,37 @@
       }
     }, { signal });
 
-    document.addEventListener("pointerenter", ({ target }) => {
-      if (!(target instanceof Element)) return;
-      const el = (target as Element)?.closest("[data-component-path]") as HTMLElement | null;
-      if (!el) return;
+    // Hover follows the closest component under the pointer. pointerenter and pointerleave don't work for this:
+    // moving out of a child back onto its parent never fires pointerenter on the parent (the pointer was already
+    // inside it), so the parent would not take over until the pointer left and came back.
+    let hoverPath: string | null = null;
 
-      if (hoverTimer) clearTimeout(hoverTimer);
-      hoverTimer = setTimeout(() => {
-        const path = el.dataset.componentPath ?? null;
-        window.parent.postMessage(
-          { type: "preview-hover", path },
-          window.location.origin
-        );
-      }, 300);
-    }, { capture: true, signal });
-
-    document.addEventListener("pointerleave", ({ target }) => {
-      if (!(target instanceof Element)) return;
-      const el = (target as Element)?.closest("[data-component-path]") as HTMLElement | null;
-      if (!el) return;
-
+    function setHover(path: string | null) {
+      if (path === hoverPath) return;
+      hoverPath = path;
       if (hoverTimer) {
         clearTimeout(hoverTimer);
         hoverTimer = null;
       }
 
-      window.parent.postMessage(
-        { type: "preview-hover", path: null },
-        window.location.origin
-      );
+      // Leaving everything clears at once. Landing on something waits a moment, so crossing the page doesn't flicker.
+      if (path === null) {
+        window.parent.postMessage({ type: "preview-hover", path: null }, window.location.origin);
+        return;
+      }
+      hoverTimer = setTimeout(() => {
+        window.parent.postMessage({ type: "preview-hover", path }, window.location.origin);
+      }, 300);
+    }
+
+    document.addEventListener("pointerover", ({ target }) => {
+      if (!(target instanceof Element)) return;
+      const el = target.closest("[data-component-path]") as HTMLElement | null;
+      setHover(el?.dataset.componentPath ?? null);
     }, { capture: true, signal });
+
+    // The pointer left the page itself
+    document.documentElement.addEventListener("pointerleave", () => setHover(null), { signal });
 
     document.addEventListener("click", (event) => {
       const { target } = event;
@@ -103,6 +104,15 @@
   });
 </script>
 
+<svelte:head>
+  <style>
+    /* Hidden components stay selectable here so they can be shown again. They are not part of the exported page. */
+    [data-component-hidden] {
+      opacity: .35;
+    }
+  </style>
+</svelte:head>
+
 {#if tree}
-  <PageDocument pageTree={tree} />
+  <PageDocument pageTree={tree} showHidden />
 {/if}

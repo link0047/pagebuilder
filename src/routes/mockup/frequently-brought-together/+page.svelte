@@ -1,5 +1,5 @@
 <script lang="ts">
-	import FrequentlyBroughtTogether from "$lib/components/FrequentlyBroughtTogether.svelte";
+	import FrequentlyBroughtTogether from "#lib/components/FrequentlyBroughtTogether.svelte";
 
 	type Product = {
 		id: string;

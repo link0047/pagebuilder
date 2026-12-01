@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Listbox from "$lib/components/Listbox.svelte";
-  import ListboxOption from "$lib/components/ListboxOption.svelte";
-  import Button from "$lib/components/Button.svelte";
+  import Listbox from "#lib/components/Listbox.svelte";
+  import ListboxOption from "#lib/components/ListboxOption.svelte";
+  import Button from "#lib/components/Button.svelte";
 
   let options = $state([1, 2, 3, 4, 5]);
   let shouldRenderListbox = $state(true);

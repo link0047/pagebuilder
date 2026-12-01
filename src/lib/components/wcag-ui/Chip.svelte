@@ -4,6 +4,9 @@
   import type { ChoiceColor, ChoiceSize } from "./choice.types";
   import { getChipGroupState, type ChipItem, type ChipVariant } from "./chip-group-state.svelte";
 
+  /** The corner radius. Pill is the default. */
+  export type ChipShape = "square" | "rounded" | "curve" | "pill";
+
   export type Props = Omit<HTMLAttributes<HTMLElement>, "children" | "onclick"> & {
     children?: Snippet;
     /** Leading content: an avatar or an icon. */
@@ -11,6 +14,7 @@
     variant?: ChipVariant;
     color?: ChoiceColor;
     size?: ChoiceSize;
+    shape?: ChipShape;
     /**
      * Makes the chip a toggle button. Bind it, or pass a boolean, and clicking flips it.
      * Inside a ChipGroup with a `selectionMode`, the group's `value` decides instead.
@@ -43,6 +47,7 @@
     variant: variantProp,
     color: colorProp,
     size: sizeProp,
+    shape = "pill",
     selected = $bindable(),
     value: valueProp,
     closable = false,
@@ -137,6 +142,7 @@
     variant === "outlined" && "wcag-ui-chip--outlined",
     color !== "default" && `wcag-ui-chip--${color}`,
     size !== "sm" && `wcag-ui-chip--size-${size}`,
+    shape !== "pill" && `wcag-ui-chip--shape-${shape}`,
     interactive && "wcag-ui-chip--interactive",
     isSelected && "wcag-ui-chip--selected",
     closable && "wcag-ui-chip--closable",
@@ -197,6 +203,9 @@
     --wcag-ui-chip-padding-inline: 0.75rem;
     --wcag-ui-chip-border-width: 2px;
     --wcag-ui-chip-border-radius: 9999px;
+    /* Per corner, for a chip that sits flush in the corner of something: set --wcag-ui-chip-radius-tl, -tr, -br or -bl.
+       Each falls back to the border radius, so they are not declared here (a var() on :root would resolve to
+       the pill radius before a shape class could change it). */
     --wcag-ui-chip-gap: 0.25rem;
     --wcag-ui-chip-start-size: 0.875rem;
 
@@ -235,7 +244,11 @@
     /* Both variants have a border (transparent when filled), so they are the
        same size and their text sits in the same place. */
     border: var(--wcag-ui-chip-border-width) solid transparent;
-    border-radius: var(--wcag-ui-chip-border-radius);
+    border-radius:
+      var(--wcag-ui-chip-radius-tl, var(--wcag-ui-chip-border-radius))
+      var(--wcag-ui-chip-radius-tr, var(--wcag-ui-chip-border-radius))
+      var(--wcag-ui-chip-radius-br, var(--wcag-ui-chip-border-radius))
+      var(--wcag-ui-chip-radius-bl, var(--wcag-ui-chip-border-radius));
     background-color: var(--wcag-ui-chip-bg-color);
     color: var(--wcag-ui-chip-color);
     font-family: var(--wcag-ui-chip-font-family);
@@ -425,6 +438,20 @@
     --wcag-ui-chip-font-size: 1.125rem;
     --wcag-ui-chip-padding-inline: 1.5rem;
     --wcag-ui-chip-start-size: 1.75rem;
+  }
+
+  /* ── Shapes ── */
+  /* Pill is the default, so it has no class. */
+  .wcag-ui-chip--shape-square {
+    --wcag-ui-chip-border-radius: 0;
+  }
+
+  .wcag-ui-chip--shape-rounded {
+    --wcag-ui-chip-border-radius: 0.25rem;
+  }
+
+  .wcag-ui-chip--shape-curve {
+    --wcag-ui-chip-border-radius: 0.5rem;
   }
 
   /* ── Layouts ── */

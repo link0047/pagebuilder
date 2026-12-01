@@ -19,6 +19,12 @@ import {
 
 const VIEWPORT_PADDING = 8;
 
+// Chrome renamed the value to the singular. Older browsers only know the plural.
+const POSITION_VISIBILITY =
+  typeof CSS !== "undefined" && CSS.supports("position-visibility", "anchor-visible")
+    ? "anchor-visible"
+    : "anchors-visible";
+
 export type FloatingOptions = {
   open: () => boolean;
   setOpen: (value: boolean) => void;
@@ -279,7 +285,7 @@ export function floating(options: FloatingOptions): Attachment<HTMLElement> {
         horizontal ? "flip-inline, flip-block, flip-inline flip-block" : "flip-block, flip-inline, flip-block flip-inline",
       );
       // Same rule as the script path: hide once the anchor has scrolled out of view.
-      element.style.setProperty("position-visibility", "anchors-visible");
+      element.style.setProperty("position-visibility", POSITION_VISIBILITY);
     }
 
     // ---- Portal strategy ----

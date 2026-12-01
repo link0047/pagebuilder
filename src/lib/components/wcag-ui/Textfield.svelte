@@ -7,7 +7,7 @@
   type Variant = "flat" | "outlined" | "underlined" | "filled";
   type LabelPosition = "above" | "left" | "inside" | "notched";
   type Size = "sm" | "md" | "lg" | "xl";
-  type Shape = "default" | "square" | "pill" | "rounded";
+  type Shape = "default" | "square" | "pill" | "rounded" | "curved";
   type SideOption = "both" | "leading" | "trailing";
 
   export type Props = Omit<HTMLInputAttributes, "type" | "size" | "value" | "children"> & {
@@ -28,6 +28,10 @@
     ref?: HTMLInputElement | null;
     leading?: Snippet;
     trailing?: Snippet;
+    /** Content on the label row before the label, e.g. a chip. See Field. */
+    labelLeading?: Snippet;
+    /** Content on the label row after the label, aligned to the end, e.g. a chip. See Field. */
+    labelTrailing?: Snippet;
     passThroughSides?: SideOption;
   };
 
@@ -50,6 +54,8 @@
     ref = $bindable(null),
     leading,
     trailing,
+    labelLeading,
+    labelTrailing,
     passThroughSides,
     class: className,
     oninput,
@@ -106,6 +112,8 @@
   {required}
   id={id ?? undefined}
   class={className}
+  {labelLeading}
+  {labelTrailing}
   renderLabel={effectivePosition !== "notched" && effectivePosition !== "inside"}
   labelPosition={effectivePosition === "left" ? "left" : "above"}
 >
@@ -423,6 +431,10 @@
 
   .wcag-ui-textfield--shape-rounded {
     --wcag-ui-textfield-input-border-radius: .5rem;
+  }
+
+  .wcag-ui-textfield--shape-curved {
+    --wcag-ui-textfield-input-border-radius: .75rem;
   }
 
   .wcag-ui-textfield--shape-pill {

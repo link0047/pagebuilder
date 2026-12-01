@@ -21,7 +21,7 @@ export type ScreenshotOptions = {
  *
  * @example
  * ```ts
- * import { screenshot } from "$lib/utils/screenshot";
+ * import { screenshot } from "#lib/utils/screenshot/index.js";
  *
  * const element = document.getElementById("preview");
  * if (!element) return;

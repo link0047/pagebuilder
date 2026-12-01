@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Button, { type Props as ButtonProps } from "../wcag-ui/Button.svelte";
+  import Button, { type Props as ButtonProps } from "#lib/components/wcag-ui/Button.svelte";
   import InlineEditContent from "./InlineEditContent.svelte";
   import InlineEditStatus from "./InlineEditStatus.svelte";
   import { InlineEditState } from "./inline-edit-state.svelte";

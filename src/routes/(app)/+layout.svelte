@@ -1,54 +1,119 @@
 <script lang="ts">
   import type { LayoutProps } from "./$types";
-  import type { PreviewMode, RootNode } from "$lib/components/types";
+  import type { RootNode } from "#lib/components/types.js";
 
+  import { untrack } from "svelte";
+  import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import AppHeader from "$lib/components/AppHeader.svelte";
-  import NavigationRail from "$lib/components/NavigationRail.svelte";
-  import NavigationRailItem from "$lib/components/NavigationRailItem.svelte";
-  import Button from "$lib/components/Button.svelte";
-  import Icon from "$lib/components/Icon.svelte";
-  import Iconset from "$lib/components/Iconset.svelte";
-  import SegmentedControl from "$lib/components/SegmentedControl.svelte";
-  import SegmentedButton from "$lib/components/SegmentedButton.svelte";
-  import Avatar from "$lib/components/Avatar.svelte";
-  import Menu from "$lib/components/Menu.svelte";
-  import MenuItem from "$lib/components/MenuItem.svelte";
-  import { setAppState } from "$lib/components/app-state.svelte";
-  import SplitButton from "$lib/components/SplitButton.svelte";
-  import Dialog from "$lib/components/Dialog.svelte";
-  import EditableLabelSplit from "$lib/components/EditableLabelSplit.svelte";
-  import Tooltip from "$lib/components/Tooltip.svelte";
+  import AppHeader from "#lib/components/app/AppHeader.svelte";
+  import AccountMenu, { type HelpAction } from "#lib/components/app/AccountMenu.svelte";
+  import BuildMenu, { type BuildMenuAction } from "#lib/components/app/BuildMenu.svelte";
+  import LockStatus from "#lib/components/app/LockStatus.svelte";
+  import NotificationsMenu from "#lib/components/app/NotificationsMenu.svelte";
+  import SaveStatus, { type SaveState } from "#lib/components/app/SaveStatus.svelte";
+  import StatusMenu from "#lib/components/app/StatusMenu.svelte";
+  import BuildSettingsSheet from "#lib/components/app/BuildSettingsSheet.svelte";
+  import VersionHistorySheet, { type RestoredVersion } from "#lib/components/app/VersionHistorySheet.svelte";
+  import NavigationRail from "#lib/components/wcag-ui/NavigationRail.svelte";
+  import NavigationRailItem from "#lib/components/wcag-ui/NavigationRailItem.svelte";
+  import Button from "#lib/components/wcag-ui/Button.svelte";
+  import Icon from "#lib/components/wcag-ui/Icon.svelte";
+  import AppIconset from "#lib/components/app/AppIconset.svelte";
+  import SegmentedControl from "#lib/components/wcag-ui/SegmentedControl.svelte";
+  import SegmentedButton from "#lib/components/wcag-ui/SegmentedButton.svelte";
+  import MenuItem from "#lib/components/wcag-ui/MenuItem.svelte";
+  import Dialog from "#lib/components/wcag-ui/Dialog.svelte";
+  import InlineEditSplitButton from "#lib/components/app/InlineEditSplitButton.svelte";
+  import Tooltip from "#lib/components/wcag-ui/Tooltip.svelte";
+  import { setAppState } from "#lib/components/app/app-state.svelte.ts";
+  import { EDIT_RESETS_STATUS, type BrandId, type BuildStatus } from "#lib/types/builds.types.ts";
+  import type { AppNotification } from "#lib/types/notifications.types.ts";
 
-  import { copyToClipboard } from "$lib/utils/clipboard";
-  import { screenshot, toBlob } from "$lib/utils/screenshot";
-  import { attempt } from "$lib/utils/attempt";
-  import { getInitials } from "$lib/utils/getInitials";
-  import { generateBuildName } from "$lib/utils/buildName";
-  import { downloadHTML } from "$lib/utils/fileUtils";
-  import { BREAKPOINTS } from "$lib/constants/breakpoints";
+  import { copyToClipboard } from "#lib/utils/clipboard.ts";
+  import { logCopy } from "#lib/api/account.remote.js";
+  import { getSettings } from "#lib/api/settings.remote.js";
+  import { getPendingCount } from "#lib/api/users.remote.js";
+  import { checkLinks } from "#lib/api/link-check.remote.js";
+  import { MAX_LINKS } from "#lib/schema/link-check.js";
+  import CopyCheckDialog, { type CopyCheckReport } from "#lib/components/app/CopyCheckDialog.svelte";
+  import { inspectHtml } from "#lib/utils/copy-check.ts";
+  import { screenshot, toBlob } from "#lib/utils/screenshot/index.ts";
+  import { attempt } from "#lib/utils/attempt.ts";
+  import { getInitials } from "#lib/utils/getInitials.ts";
+  import { generateBuildName } from "#lib/utils/buildName.ts";
+  import { downloadHTML } from "#lib/utils/fileUtils.ts";
+  import { BREAKPOINTS } from "#lib/constants/breakpoints.ts";
 
-  import { signout, getUser } from "$lib/api/auth.remote";
-  import { createBuild, updateBuild, deleteBuild, refreshLock, releaseLock, uploadThumbnail } from "$lib/api/builds.remote";
+  import { signout, getUser } from "#lib/api/auth.remote.ts";
+  import { createBuild, updateBuild, uploadThumbnail, setBuildThumbnail, setBuildStatus } from "#lib/api/builds.remote.ts";
+  import { duplicateBuildAction, openBuildAction } from "#lib/api/builds.actions.ts";
+  import { refreshLock, releaseLock } from "#lib/api/build-locks.remote.ts";
 
   let { children }: LayoutProps = $props();
 
   const appState = setAppState();
 
-  let avatarRef = $state<HTMLButtonElement>();
-  let exitDialogDisclosure = $state<HTMLButtonElement>();
+  // How long after the last change an auto-save waits.
+  const AUTOSAVE_DELAY_MS = 3000;
+
   let isSaving = $state(false);
   let showExitModal = $state(false);
+  // True from the moment someone chooses to leave until the build has closed, so the buttons can show it is working.
+  let exiting = $state(false);
+  let settingsOpen = $state(false);
+  let historyOpen = $state(false);
   let cachedHTML = $state<string | null>(null);
   let cachedTreeHash = $state<string | null>(null);
   let isRenaming = $state(false);
-  let desktopButtonRef = $state<HTMLButtonElement>();
-  let tabletButtonRef = $state<HTMLButtonElement>();
-  let mobileButtonRef = $state<HTMLButtonElement>();
+  let autoSave = $state(true);
+  let notice = $state<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout>;
+  // The thumbnail is a screenshot plus an upload, so it is taken when someone leaves the build, changes its status
+  // to In Review or Approved, or saves by hand, and never on an auto-save. `thumbnailStale` is set by every save;
+  // `thumbnailKey` is the page as it looked in the last screenshot, so changes that were undone don't take another.
+  let thumbnailStale = false;
+  let thumbnailKey: string | null = null;
+  let thumbnailInFlight: Promise<void> = Promise.resolve();
+  let undoRef = $state<HTMLButtonElement | null>(null);
+  let redoRef = $state<HTMLButtonElement | null>(null);
+  let inspectRef = $state<HTMLButtonElement | null>(null);
+  let desktopButtonRef = $state<HTMLLabelElement>();
+  let tabletButtonRef = $state<HTMLLabelElement>();
+  let mobileButtonRef = $state<HTMLLabelElement>();
+
+  // Nothing feeds this yet: there is no notifications table or endpoint. Pass real rows here when there is.
+  let notifications = $state<AppNotification[]>([]);
 
   const userQuery = await getUser();
-  const userInitials = getInitials(userQuery.name ?? "");
   appState.setUser(userQuery);
+  // Preferences. A failed load leaves the built-in defaults in place instead of stopping the app.
+  const settingsQuery = await getSettings().catch(() => null);
+  if (settingsQuery) appState.setPreferences(settingsQuery.preferences);
+  // Admins see how many people are waiting for access. Not worth stopping the app if it fails.
+  if (appState.can("manageUsers")) {
+    const waiting = await getPendingCount().catch(() => 0);
+    appState.setPendingRequests(waiting);
+  }
+  // From the app state, so renaming yourself on My account updates the menu without a reload.
+  const userName = $derived(appState.user?.name ?? userQuery.name ?? "");
+  const userInitials = $derived(getInitials(userName));
+
+  // Auto-save starts from the saved preference, and again whenever the preference itself changes on My account.
+  // The Build menu's Auto-save item changes only this session, so it is not written back.
+  const autoSavePreference = $derived(appState.preferences?.autoSave);
+  $effect(() => {
+    if (autoSavePreference !== undefined) autoSave = autoSavePreference;
+  });
+
+  // A build opens at the saved preview size. Only the first load sets it, so changing the preference on My account
+  // doesn't resize a build someone is looking at.
+  let previewDefaultApplied = false;
+  $effect(() => {
+    const size = appState.preferences?.defaultPreviewSize;
+    if (!size || previewDefaultApplied) return;
+    previewDefaultApplied = true;
+    untrack(() => (appState.previewMode = size));
+  });
 
   function createStatusManager<T extends string>(initial: T) {
     let status = $state(initial);
@@ -69,13 +134,13 @@
   }
 
   const copy = createStatusManager<"idle" | "copying" | "copied" | "error">("idle");
-  const save = createStatusManager<"idle" | "saved" | "error">("idle");
+  const save = createStatusManager<"idle" | "saved" | "error" | "conflict">("idle");
 
   const copyButtonText = $derived(
     copy.status === "copying" ? "Copying..." :
     copy.status === "copied"  ? "Copied!"    :
     copy.status === "error"   ? "Failed"     :
-    "Copy Code"
+    "Copy code"
   );
 
   const disabledModes = $derived({
@@ -84,12 +149,43 @@
     mobile: false,
   });
 
+  const activeRoute = $derived.by(() => {
+    const path = page.url.pathname;
+    if (path.startsWith("/builds")) return "builds";
+    if (path.startsWith("/library")) return "library";
+    if (path.startsWith("/account")) return "account";
+    if (path.startsWith("/users")) return "users";
+    if (path.startsWith("/editor")) return "editor";
+    return "editor";
+  });
+
+  const isEditor = $derived(activeRoute === "editor");
+
+  const saveState = $derived<SaveState>(
+    isSaving ? "saving"
+    : save.status === "conflict" ? "conflict"
+    : save.status === "error" ? "error"
+    : appState.isDirty ? "unsaved"
+    : "saved"
+  );
+
+  function notify(message: string) {
+    notice = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = null), 4000);
+  }
+
+  function errorMessage(error: unknown, fallback: string): string {
+    const body = (error as { body?: { message?: string } })?.body;
+    return body?.message ?? fallback;
+  }
+
   function hashTree(tree: RootNode): string {
     return JSON.stringify(tree);
   }
 
   async function generateHTML(): Promise<string | null> {
-    const currentHash = hashTree(appState.pageTree);
+    const currentHash = `${appState.brand}:${hashTree(appState.pageTree)}`;
 
     if (cachedHTML && cachedTreeHash === currentHash) {
       return cachedHTML;
@@ -97,6 +193,7 @@
 
     const formData = new FormData();
     formData.append("props", JSON.stringify({ pageTree: appState.pageTree }));
+    formData.append("brand", appState.brand);
 
     const [fetchError, response] = await attempt(
       fetch("/api/generate-html", { method: "POST", body: formData })
@@ -113,6 +210,49 @@
     return cachedHTML;
   }
 
+  // The issues found before a copy, shown in a dialog. The HTML waits here while the person decides.
+  let copyCheckOpen = $state(false);
+  let copyCheckReport = $state.raw<CopyCheckReport | null>(null);
+  let copyCheckHtml: string | null = null;
+
+  const LINK_CHECK_WAIT_MS = 8000;
+
+  /** Image and link problems in the HTML. Trying the links can fail or be slow, and then only the rest is reported. */
+  async function checkBeforeCopy(html: string): Promise<CopyCheckReport> {
+    const found = inspectHtml(html);
+    const links: CopyCheckReport["links"] = [...found.emptyLinks];
+    let linksChecked = true;
+
+    if (found.hrefs.length > 0) {
+      const [error, results] = await attempt(
+        Promise.race([
+          checkLinks({ brand: appState.brand, hrefs: found.hrefs.slice(0, MAX_LINKS) }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), LINK_CHECK_WAIT_MS)),
+        ])
+      );
+      if (error || !results) {
+        linksChecked = false;
+      } else {
+        for (const result of results) {
+          if (result.status === "ok" || result.status === "unknown") continue;
+          links.push({ href: result.href, text: found.textFor[result.href] ?? result.href, problem: result.status });
+        }
+      }
+    }
+
+    return { images: found.images, links, linksChecked };
+  }
+
+  async function copyToClipboardAndLog(html: string) {
+    const [copyError, copySuccess] = await attempt(copyToClipboard(html));
+    if (copyError || !copySuccess) { copy.set("error", 3000); return; }
+
+    copy.set("copied", 2000);
+    // Shown on My account > Recent activity. A build that was never saved has no id yet, and a failed log is ignored.
+    const copiedId = appState.currentBuildId;
+    if (copiedId) logCopy({ id: copiedId }).catch(() => {});
+  }
+
   async function handleCopyHTML() {
     if (copy.status === "copying" || copy.status === "error") return;
     copy.set("copying");
@@ -120,51 +260,92 @@
     const html = await generateHTML();
     if (!html) { copy.set("error", 3000); return; }
 
-    const [copyError, copySuccess] = await attempt(copyToClipboard(html));
-    if (copyError || !copySuccess) { copy.set("error", 3000); return; }
+    // On by default, and the person can turn it off in Preferences.
+    if (appState.preferences?.checkBeforeCopy ?? true) {
+      const report = await checkBeforeCopy(html);
+      if (report.images.length + report.links.length > 0) {
+        copyCheckHtml = html;
+        copyCheckReport = report;
+        copyCheckOpen = true;
+        copy.set("idle");
+        return;
+      }
+    }
 
-    copy.set("copied", 2000);
+    await copyToClipboardAndLog(html);
+  }
+
+  // "Copy anyway": a fresh click, so the browser allows the clipboard write.
+  async function copyAfterCheck() {
+    const html = copyCheckHtml;
+    copyCheckHtml = null;
+    if (!html) return;
+    copy.set("copying");
+    await copyToClipboardAndLog(html);
   }
 
   async function handleDownloadHTML() {
     const html = await generateHTML();
-    if (!html) return; // optionally surface an error state here too
+    if (!html) { notify("Couldn't generate the HTML."); return; }
     downloadHTML(html, `${appState.buildName ?? "homepage"}.html`);
   }
 
-  async function saveBuild() {
-    if (isSaving || !appState.isDirty) return;
+  async function saveBuild({ auto = false } = {}) {
+    // A viewer never saves: nothing can change, and the lock is someone else's.
+    if (isSaving || !appState.isDirty || appState.isReadOnly) return;
 
     isSaving = true;
     save.set("idle");
 
     const { content, isNew, id, buildType } = appState.getSavePayload();
-    const name = appState.buildName ?? generateBuildName("Homepage");
+    const name = appState.buildName ?? generateBuildName("Homepage", { withDate: appState.preferences?.datePrefixBuildNames ?? true });
 
     try {
+      let savedId: string;
       if (!isNew && id) {
-        await updateBuild({ id, content, name });
-        appState.onSaveSuccess(id, name);
-        captureAndUploadThumbnail(id);
+        const saved = await updateBuild({ id, baseVersion: appState.currentVersion, content, name, source: auto ? "auto" : "manual" });
+        appState.onSaveSuccess(id, name, saved.version);
+        // Editing a build that was In Review, Approved or Ready sends it back to Draft (the server does it).
+        const status = (saved as { status?: BuildStatus }).status;
+        if (status && status !== appState.buildStatus) {
+          appState.setBuildStatus(status);
+          notify("The build was edited, so it moved back to Draft.");
+        }
+        savedId = id;
       } else {
-        const newBuild = await createBuild({
-          name,
-          buildType,
-          content,
-          thumbnailUrl: "https://placehold.co/400x400"
-        });
-        appState.onSaveSuccess(newBuild.id, name);
-        captureAndUploadThumbnail(newBuild.id);
+        const newBuild = await createBuild({ name, buildType, brand: appState.brand, content });
+        appState.onSaveSuccess(newBuild.id, name, newBuild.version);
+        savedId = newBuild.id;
       }
 
-      // clear dirty state - currently read-only prop
+      thumbnailStale = true;
+      // Auto-save never takes one. A new build gets its first one right away so it isn't a placeholder in the list.
+      if (!auto || isNew) takeThumbnail(savedId);
+
       save.set("saved", 2500);
     } catch (error) {
       console.error("Failed to save build", error);
-      save.set("error"); // no auto-dismiss — user must see that save failed
+      const status = (error as { status?: number })?.status;
+      save.set(status === 409 || status === 423 ? "conflict" : "error");
     } finally {
       isSaving = false;
     }
+  }
+
+  function takeThumbnail(buildId: string) {
+    thumbnailStale = false;
+    const key = JSON.stringify($state.snapshot(appState.pageTree));
+    // Same page as the last screenshot (changes made and then undone): nothing new to show.
+    if (key === thumbnailKey) return;
+    thumbnailKey = key;
+    thumbnailInFlight = captureAndUploadThumbnail(buildId);
+  }
+
+  /** Takes a screenshot if the build was saved since the last one, and waits for any running. Call before leaving a build. */
+  async function flushThumbnail() {
+    const id = appState.currentBuildId;
+    if (thumbnailStale && id) takeThumbnail(id);
+    await thumbnailInFlight;
   }
 
   async function captureAndUploadThumbnail(buildId: string) {
@@ -181,7 +362,7 @@
         reader.readAsDataURL(blob);
       });
       const { url } = await uploadThumbnail({ base64, buildId, folder: "builds" });
-      await updateBuild({ id: buildId, thumbnailUrl: url });
+      await setBuildThumbnail({ id: buildId, thumbnailUrl: url });
     } catch (error) {
       console.error("Failed to capture thumbnail", error);
     }
@@ -190,48 +371,223 @@
   async function handleRename(name: string) {
     if (!appState.currentBuildId || !name.trim()) return;
 
-    await updateBuild({
+    const saved = await updateBuild({
       id: appState.currentBuildId,
+      baseVersion: appState.currentVersion,
       name
     });
 
+    appState.setVersion(saved.version);
     appState.renameBuild(name);
   }
 
-  async function handleDelete() {
-    if (!appState.currentBuildId) return;
-    await deleteBuild({ id: appState.currentBuildId });
+  async function handleBrandChange(brand: BrandId) {
+    const id = appState.currentBuildId;
+    if (!id) return;
+
+    const saved = await updateBuild({ id, baseVersion: appState.currentVersion, brand });
+    appState.setVersion(saved.version);
+    appState.setBrand(brand);
+  }
+
+  // The build was archived or deleted from its settings, so close it the way Exit editing does.
+  async function handleLeftBuild() {
+    settingsOpen = false;
+    const id = appState.currentBuildId;
+    if (id && !appState.isViewOnly) await attempt(releaseLock({ id }));
     appState.clearBuild();
   }
 
+  function openHistory() {
+    settingsOpen = false;
+    historyOpen = true;
+  }
+
+  // A version was restored on the server. Show it, as if the build had just been opened.
+  function handleRestored(restored: RestoredVersion) {
+    const id = appState.currentBuildId;
+    if (!id) return;
+    appState.loadBuild(restored.content, id, appState.buildName ?? undefined, appState.buildType, restored.version, appState.brand, restored.status as BuildStatus);
+    if (restored.status !== appState.buildStatus) appState.setBuildStatus(restored.status as BuildStatus);
+    thumbnailStale = true;
+    takeThumbnail(id);
+  }
+
+  async function handleStatusChange(status: BuildStatus) {
+    const id = appState.currentBuildId;
+    if (!id) return;
+
+    // A status change is a save of its own, so it needs the version the last save left.
+    if (appState.isDirty) await saveBuild();
+    if (appState.isDirty) { notify("Save your changes before changing the status."); return; }
+
+    try {
+      const result = await setBuildStatus({ id, baseVersion: appState.currentVersion, status });
+      appState.setVersion(result.version);
+      appState.setBuildStatus(result.status as BuildStatus);
+      notify(`Status changed to ${status}.`);
+      // What goes to review or gets approved is what the list should show
+      if (status === "In Review" || status === "Approved") takeThumbnail(id);
+    } catch (error) {
+      console.error("Failed to change status", error);
+      notify(errorMessage(error, "Couldn't change the status."));
+    }
+  }
+
   async function handleExit() {
+    if (exiting) return;
+
+    // A viewer holds no lock and has nothing to save, so leaving is just closing the build.
+    if (appState.isViewOnly) {
+      appState.clearBuild();
+      return;
+    }
+
     if (appState.isDirty) {
       showExitModal = true;
-    } else {
+      return;
+    }
+
+    exiting = true;
+    try {
+      // The preview goes away with the build, so the last screenshot has to happen first
+      await flushThumbnail();
       if (appState.currentBuildId) {
         await releaseLock({ id: appState.currentBuildId });
       }
       appState.clearBuild();
+    } finally {
+      exiting = false;
     }
   }
 
   async function handleSaveAndExit() {
-    await saveBuild();
-    if (appState.currentBuildId) releaseLock({ id: appState.currentBuildId });
-    setTimeout(() => {
+    if (exiting) return;
+    exiting = true;
+    try {
+      await saveBuild();
+      await flushThumbnail();
+      if (appState.currentBuildId) releaseLock({ id: appState.currentBuildId });
+      await new Promise((resolve) => setTimeout(resolve, 250));
       showExitModal = false;
       appState.clearBuild();
-    }, 250);
+    } finally {
+      exiting = false;
+    }
   }
 
-  function handleDiscardAndExit() {
-    if (appState.currentBuildId) releaseLock({ id: appState.currentBuildId });
-    showExitModal = false;
-    setTimeout(() => appState.clearBuild(), 250);
+  async function handleDiscardAndExit() {
+    if (exiting) return;
+    exiting = true;
+    try {
+      if (appState.currentBuildId) releaseLock({ id: appState.currentBuildId });
+      showExitModal = false;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      appState.clearBuild();
+    } finally {
+      exiting = false;
+    }
+  }
+
+  async function handleDuplicate() {
+    const id = appState.currentBuildId;
+    if (!id) return;
+    if (appState.isDirty) await saveBuild();
+
+    const result = await duplicateBuildAction(id);
+    notify(result.ok ? "Duplicated. The copy is in Builds." : "Couldn't duplicate the build.");
+  }
+
+  async function handleCopyLink() {
+    const id = appState.currentBuildId;
+    if (!id) return;
+
+    const [error, ok] = await attempt(copyToClipboard(`${location.origin}/preview/${id}`));
+    notify(error || !ok ? "Couldn't copy the link." : "Link copied.");
+  }
+
+  // Placeholder: there is nowhere to send an edit request yet.
+  function handleRequestEdit() {
+    notify("Requesting edit access isn't available yet.");
+  }
+
+  // The person editing has let go, so take the lock and reload the build as an editor.
+  async function handleTakeOver() {
+    const id = appState.currentBuildId;
+    if (!id) return;
+
+    const result = await openBuildAction(appState, { id });
+    if (!result.ok) notify("Couldn't take over this build. Try again.");
+  }
+
+  function handleBuildMenu(action: BuildMenuAction) {
+    switch (action) {
+      case "save": return void saveBuild();
+      case "toggle-autosave":
+        autoSave = !autoSave;
+        return notify(`Auto-save is ${autoSave ? "on" : "off"}.`);
+      case "settings":
+        settingsOpen = true;
+        return;
+      case "history":
+        openHistory();
+        return;
+      case "duplicate": return void handleDuplicate();
+      case "copy-link": return void handleCopyLink();
+      case "download-html": return void handleDownloadHTML();
+      case "exit": return void handleExit();
+      // These have no screen behind them yet.
+      default: return notify("That isn't available yet.");
+    }
+  }
+
+  function handleHelp(action: HelpAction) {
+    if (action === "account") return void goto("/account");
+    // No tour, shortcuts sheet, changelog or contact address exists yet.
+    notify("That isn't available yet.");
+  }
+
+  function handleNotificationAction(notification: AppNotification, actionId: string) {
+    // Wire this to the notification endpoint when there is one.
+    console.info("Notification action", notification.id, actionId);
+  }
+
+  function isTypingTarget(target: EventTarget | null): boolean {
+    const element = target as HTMLElement | null;
+    return Boolean(element?.closest("input, textarea, select, [contenteditable]:not([contenteditable=\"false\"])"));
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (!isEditor || !appState.currentBuildId) return;
+
+    // Ctrl or Cmd + Alt + H opens Version history. Alt changes event.key on a Mac, so go by the physical key.
+    // Viewers can look at the history too.
+    if (ctrl && event.altKey && event.code === "KeyH") {
+      event.preventDefault();
+      if (historyOpen) historyOpen = false;
+      else openHistory();
+      return;
+    }
+
+    if (appState.isReadOnly) return;
+
+    if (ctrl && !event.altKey && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      saveBuild();
+      return;
+    }
+
+    // I turns Inspect on and off, unless the key is going into a field.
+    if (!ctrl && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "i" && !isTypingTarget(event.target)) {
+      event.preventDefault();
+      appState.inspect = !appState.inspect;
+    }
   }
 
   function handleBeforeUnload() {
-    if (!appState.currentBuildId) return;
+    // A viewer holds no lock to release.
+    if (!appState.currentBuildId || appState.isViewOnly) return;
     navigator.sendBeacon(`/api/builds/${appState.currentBuildId}/release-lock`);
   }
 
@@ -241,30 +597,54 @@
     window.location.href = "/login";
   });
 
-  const activeRoute = $derived.by(() => {
-    const path = page.url.pathname;
-    if (path.startsWith("/editor/builds")) return "builds";
-    if (path.startsWith("/editor/templates")) return "templates";
-    if (path.startsWith("/editor")) return "editor";
-    return "editor";
-  });
-
   $effect(() => {
     if (activeRoute !== "editor") {
       appState.deselectComponent();
     }
   });
 
+  // Auto-save: a few seconds after the document turns dirty, and again after a save
+  // that edits arrived during. It stops after an error or a conflict, so a failing save
+  // is not retried every few seconds. Saving by hand clears that.
+  // A build in one of these statuses goes back to Draft when it is saved with changes, so auto-save leaves it alone:
+  // the edits wait until the person saves, or leaves and chooses to.
+  const editResetsStatus = $derived(EDIT_RESETS_STATUS.includes(appState.buildStatus ?? "Draft"));
+  let pausedNoticeFor: string | null = null;
+
+  $effect(() => {
+    if (!autoSave || !isEditor || !appState.currentBuildId || appState.isReadOnly) return;
+    if (!appState.isDirty || isSaving) return;
+    if (editResetsStatus) {
+      const key = `${appState.currentBuildId}:${appState.buildStatus}`;
+      if (pausedNoticeFor !== key) {
+        pausedNoticeFor = key;
+        notify(`Auto-save is paused while the build is ${appState.buildStatus}. Saving moves it back to Draft.`);
+      }
+      return;
+    }
+    if (save.status === "error" || save.status === "conflict") return;
+
+    const timer = setTimeout(() => saveBuild({ auto: true }), AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+
   $effect(() => {
     const id = appState.currentBuildId;
-    if (!id) return;
+    // A viewer has no lock to keep alive. Refreshing would only report it lost.
+    if (!id || appState.isViewOnly) return;
 
-    const interval = setInterval(() => refreshLock({ id }), 3 * 60 * 1000);
+    const interval = setInterval(async () => {
+      try {
+        await refreshLock({ id });
+      } catch {
+        save.set("conflict"); // the lock was lost; stop the user from saving over someone else
+      }
+    }, 3 * 60 * 1000);
     return () => clearInterval(interval);
   });
 </script>
 
-<svelte:window onbeforeunload={handleBeforeUnload} />
+<svelte:window onbeforeunload={handleBeforeUnload} onkeydown={handleKeydown} />
 
 {#snippet headerLeading()}
   <a href="/" class="app-title" aria-label="Page Builder home">
@@ -273,129 +653,196 @@
     </Icon>
   </a>
 
-  {#if appState.currentBuildId}
-    <Button size="sm" variant="ghost" bind:ref={exitDialogDisclosure} onclick={handleExit}>
+  {#if !isEditor}
+    <span class="app-brand">Page Builder</span>
+  {:else if appState.currentBuildId}
+    <Button size="sm" variant="ghost" loading={exiting} onclick={handleExit}>
       <Icon>
-        <use href="#exit-to-app" />
+        <use href="#chevron-left" />
       </Icon>
-      Exit editing
+      {exiting ? "Exiting…" : appState.isViewOnly ? "Exit viewing" : "Exit editing"}
     </Button>
-    <EditableLabelSplit size="sm" variant="ghost" value={appState.buildName} bind:editMode={isRenaming} oncommit={handleRename} data-editable-label>
-      {#snippet menuItems()}
-        <MenuItem onclick={() => isRenaming = true}>Rename</MenuItem>
-        <MenuItem onclick={handleDelete}>Delete</MenuItem>
-      {/snippet}
-    </EditableLabelSplit>
-    {#if save.status === "saved"}
-      <span class="app-save-status">Saved</span>
+    <span class="app-header-divider" aria-hidden="true"></span>
+    {#if appState.isViewOnly}
+      <span class="app-view-only-name" title={appState.buildName ?? ""}>{appState.buildName}</span>
+      <StatusMenu status={appState.buildStatus ?? "Draft"} disabled onchange={() => {}} />
+      <span class="app-view-only-pill">
+        <Icon size="1rem">
+          <use href="#eye" />
+        </Icon>
+        View only ·
+        {#if appState.viewOnlyFree}
+          Nobody is editing
+        {:else}
+          {appState.viewOnlyHolder || "Someone"} is editing
+        {/if}
+      </span>
+    {:else}
+      <!-- A long name is cut with an ellipsis instead of pushing the rest of the header around.
+           The full name is the tooltip, and the field shows it all while renaming. -->
+      <span class="app-build-name" title={appState.buildName ?? ""}>
+        <InlineEditSplitButton size="sm" variant="ghost" value={appState.buildName} bind:editMode={isRenaming} oncommit={handleRename} data-editable-label>
+          {#snippet menuItems()}
+            <MenuItem onclick={() => isRenaming = true}>Rename</MenuItem>
+          {/snippet}
+        </InlineEditSplitButton>
+      </span>
+      <StatusMenu status={appState.buildStatus ?? "Draft"} onchange={handleStatusChange} />
+      <SaveStatus state={saveState} savedAt={appState.lastSavedAt} />
+      <Button
+        bind:ref={undoRef}
+        shape="rounded-square"
+        variant="ghost"
+        color="neutral"
+        size="sm"
+        class="app-history-button"
+        aria-label="Undo"
+        disabled={!appState.canUndo}
+        onclick={() => appState.undo()}
+      >
+        <Icon size="1.5rem">
+          <use href="#undo" />
+        </Icon>
+      </Button>
+      <Tooltip anchor={undoRef} placement="bottom">Undo</Tooltip>
+      <Button
+        bind:ref={redoRef}
+        shape="rounded-square"
+        variant="ghost"
+        color="neutral"
+        size="sm"
+        class="app-history-button"
+        aria-label="Redo"
+        disabled={!appState.canRedo}
+        onclick={() => appState.redo()}
+      >
+        <Icon size="1.5rem">
+          <use href="#redo" />
+        </Icon>
+      </Button>
+      <Tooltip anchor={redoRef} placement="bottom">Redo</Tooltip>
     {/if}
   {/if}
 {/snippet}
 
 {#snippet headerTrailing()}
-  <SegmentedControl
-    size="sm"
-    bind:value={appState.previewMode}
-    onchange={(value) => {
-      if (value !== appState.previewMode) {
-        appState.previewMode = value as PreviewMode;
-      }
-    }}
-  >
-    <SegmentedButton
-      bind:ref={desktopButtonRef}
-      value="desktop"
-      disabled={disabledModes.desktop}
-      aria-label="Desktop view"
-    >
-      <Icon size="1rem">
-        <use href="#desktop" />
-      </Icon>
-    </SegmentedButton>
-    <SegmentedButton
-      bind:ref={tabletButtonRef}
-      value="tablet"
-      disabled={disabledModes.tablet}
-      aria-label="Tablet view"
-    >
-      <Icon size="1rem">
-        <use href="#tablet" />
-      </Icon>
-    </SegmentedButton>
-    <SegmentedButton
-      bind:ref={mobileButtonRef}
-      value="mobile"
-      disabled={disabledModes.mobile}
-      aria-label="Mobile view"
-    >
-      <Icon size="1rem">
-        <use href="#mobile" />
-      </Icon>
-    </SegmentedButton>
-  </SegmentedControl>
-  <Tooltip anchor={desktopButtonRef}>
-    {disabledModes.desktop ? "Expand the preview pane to enable desktop view" : "Desktop"}
-  </Tooltip>
-  <Tooltip anchor={tabletButtonRef}>
-    {disabledModes.tablet ? "Expand the preview pane to enable tablet view" : "Tablet"}
-  </Tooltip>
-  <Tooltip anchor={mobileButtonRef}>Mobile</Tooltip>
-  <Button
-    color="success"
-    disabled={appState.pageTree.children.length === 0 || copy.status === "copying" || copy.status === "error"}
-    onclick={handleCopyHTML}
-  >
-    <Icon size={16}>
-      <use href="#content-copy" />
-    </Icon>
-    {copyButtonText}
-  </Button>
-  <SplitButton
-    onclick={saveBuild}
-    disabled={appState.pageTree.children.length === 0 || !appState.isDirty}
-    loading={isSaving}
-  >
-    Save
-    {#snippet menuItems()}
-      <MenuItem onclick={handleDownloadHTML}>
-        <Icon>
-          <use href="#download-circle-outline" />
+  <!-- The preview size, copy code and build menu act on an open build, so they wait for one. -->
+  {#if isEditor && appState.currentBuildId}
+    {#if appState.isLocked}
+      <LockStatus />
+    {/if}
+    <!-- Turns the preview's overlay (hover and selection boxes, add section, section actions) on and off.
+         Square, and in front of the preview size buttons. Nothing to inspect in view-only. -->
+    {#if !appState.isReadOnly}
+      <Button
+        bind:ref={inspectRef}
+        shape="rounded-square"
+        variant={appState.inspect ? "outlined" : "ghost"}
+        color="primary"
+        class="app-inspect-button"
+        aria-label="Inspect"
+        aria-pressed={appState.inspect}
+        onclick={() => (appState.inspect = !appState.inspect)}
+      >
+        <Icon size="1.5rem">
+          <use href="#inspect" />
         </Icon>
-        Download HTML
-      </MenuItem>
-      <MenuItem>
-        <Icon>
-          <use href="#duplicate" />
+      </Button>
+      <Tooltip anchor={inspectRef} placement="bottom">
+        <span class="app-inspect-tip">
+          <strong>Inspect mode {appState.inspect ? "on" : "off"}</strong>
+          <span>Hover a section to see it, click to edit it. Press I</span>
+        </span>
+      </Tooltip>
+    {/if}
+    <SegmentedControl
+      label="Preview size"
+      hideLabel
+      class="app-device-toggle"
+      bind:value={appState.previewMode}
+    >
+      <SegmentedButton
+        bind:ref={desktopButtonRef}
+        value="desktop"
+        disabled={disabledModes.desktop}
+        aria-label="Desktop view"
+      >
+        <Icon size="1rem">
+          <use href="#desktop" />
         </Icon>
-        Save as Template
-      </MenuItem>
-    {/snippet}
-  </SplitButton>
+      </SegmentedButton>
+      <SegmentedButton
+        bind:ref={tabletButtonRef}
+        value="tablet"
+        disabled={disabledModes.tablet}
+        aria-label="Tablet view"
+      >
+        <Icon size="1rem">
+          <use href="#tablet" />
+        </Icon>
+      </SegmentedButton>
+      <SegmentedButton
+        bind:ref={mobileButtonRef}
+        value="mobile"
+        disabled={disabledModes.mobile}
+        aria-label="Mobile view"
+      >
+        <Icon size="1rem">
+          <use href="#mobile" />
+        </Icon>
+      </SegmentedButton>
+    </SegmentedControl>
+    <Tooltip anchor={desktopButtonRef}>
+      {disabledModes.desktop ? "Expand the preview pane to enable desktop view" : "Desktop"}
+    </Tooltip>
+    <Tooltip anchor={tabletButtonRef}>
+      {disabledModes.tablet ? "Expand the preview pane to enable tablet view" : "Tablet"}
+    </Tooltip>
+    <Tooltip anchor={mobileButtonRef}>Phone</Tooltip>
+    {#if appState.isViewOnly}
+      {#if appState.viewOnlyFree}
+        <Button color="primary" onclick={handleTakeOver}>Edit build</Button>
+      {:else}
+        <Button color="primary" onclick={handleRequestEdit}>Request to edit</Button>
+      {/if}
+    {/if}
+    <Button
+      color="primary"
+      disabled={appState.pageTree.children.length === 0 || copy.status === "copying" || copy.status === "error"}
+      onclick={handleCopyHTML}
+    >
+      <Icon size={16}>
+        <use href="#content-copy" />
+      </Icon>
+      {copyButtonText}
+    </Button>
+    {#if appState.currentBuildId}
+      <BuildMenu {autoSave} canSave={appState.isDirty && !isSaving} viewOnly={appState.isReadOnly} onaction={handleBuildMenu} />
+    {/if}
+    <span class="app-header-divider" aria-hidden="true"></span>
+  {/if}
+  <NotificationsMenu
+    {notifications}
+    onmarkallread={() => (notifications = notifications.map((n) => ({ ...n, read: true })))}
+    onaction={handleNotificationAction}
+    onsettings={() => notify("That isn't available yet.")}
+  />
 {/snippet}
 
 {#snippet navigationRailEnd()}
-  <Avatar bind:ref={avatarRef} text={userInitials} shape="circle" tag="button" />
-  {#if avatarRef}
-    <Menu anchor={avatarRef} placement="right-end">
-      <form {...handleEnhance}>
-        <MenuItem type="submit">
-          {#snippet leading()}
-            <Icon>
-              <use href="#logout" />
-            </Icon>
-          {/snippet}
-          Sign out
-        </MenuItem>
-      </form>
-    </Menu>
-  {/if}
+  <AccountMenu
+    name={userName}
+    email={userQuery.email ?? ""}
+    initials={userInitials}
+    image={appState.user?.image}
+    signoutForm={handleEnhance}
+    onaction={handleHelp}
+  />
 {/snippet}
 
 <Dialog
   title="Unsaved changes"
   bind:open={showExitModal}
-  trigger={false}
-  disclosure={exitDialogDisclosure}
   closeOnOutsideClick={false}
   closeOnEsc={false}
   hasBackdrop={true}
@@ -403,162 +850,99 @@
 >
   {#snippet children()}
     <p>You have unsaved changes to "{appState.buildName}". What would you like to do before exiting?</p>
+    {#if editResetsStatus}
+      <p>Saving will move it from {appState.buildStatus} back to Draft.</p>
+    {/if}
   {/snippet}
   {#snippet footer()}
     <div class="exit-dialog-actions">
-      <Button color="primary" onclick={handleSaveAndExit}>
-        Save and exit
+      <Button color="primary" loading={exiting} onclick={handleSaveAndExit}>
+        {exiting ? "Saving and exiting…" : "Save and exit"}
       </Button>
-      <Button color="danger" variant="outlined" onclick={handleDiscardAndExit}>
+      <Button color="danger" variant="outlined" disabled={exiting} onclick={handleDiscardAndExit}>
         Discard changes and exit
       </Button>
-      <Button variant="ghost" onclick={() => showExitModal = false}>
+      <Button variant="ghost" disabled={exiting} onclick={() => showExitModal = false}>
         Cancel
       </Button>
     </div>
   {/snippet}
 </Dialog>
 
-<Iconset>
-  <symbol id="desktop">
-    <path d="M20,17.9H4c-1.7,0-3-1.3-3-3V4.9c0-1.7,1.3-3,3-3h16c1.7,0,3,1.3,3,3v10c0,1.7-1.3,3-3,3ZM4,3.9c-.6,0-1,.4-1,1v10c0,.6.4,1,1,1h16c.6,0,1-.4,1-1V4.9c0-.6-.4-1-1-1H4ZM17,20.9c0-.6-.4-1-1-1h-8c-.6,0-1,.4-1,1s.4,1,1,1h8c.6,0,1-.4,1-1ZM11,17.9v3.2c0,.4.4.8,1,.8s1-.4,1-.8v-3.2"/>
-  </symbol>
-  <symbol id="tablet">
-    <path d="M18,23H6c-1.7,0-3-1.3-3-3V4c0-1.7,1.3-3,3-3h12c1.7,0,3,1.3,3,3v16c0,1.7-1.3,3-3,3ZM6,3c-.6,0-1,.4-1,1v16c0,.6.4,1,1,1h12c.6,0,1-.4,1-1V4c0-.6-.4-1-1-1H6ZM13,18c0-.6-.4-1-1-1h0c-.6,0-1,.4-1,1s.5,1,1,1,1-.4,1-1Z"/>
-  </symbol>
-  <symbol id="mobile">
-    <path d="M17,23H7c-1.7,0-3-1.3-3-3V4c0-1.7,1.3-3,3-3h10c1.7,0,3,1.3,3,3v16c0,1.7-1.3,3-3,3ZM7,3c-.6,0-1,.4-1,1v16c0,.6.4,1,1,1h10c.6,0,1-.4,1-1V4c0-.6-.4-1-1-1H7ZM13,18c0-.6-.4-1-1-1h0c-.6,0-1,.4-1,1s.5,1,1,1,1-.4,1-1Z"/>
-  </symbol>
-  <symbol id="image">
-    <path d="M19 2H5C3.3 2 2 3.3 2 5v14c0 1.7 1.3 3 3 3h14c1.7 0 3-1.3 3-3V5c0-1.7-1.3-3-3-3ZM4 19V5c0-.6.4-1 1-1h14c.6 0 1 .4 1 1v7.6l-1.4-1.4c-1.2-1.2-3.1-1.2-4.2 0L5.6 20H5c-.6 0-1-.4-1-1Zm15 1H8.4l7.4-7.4c.4-.4 1-.4 1.4 0l2.8 2.8V19c0 .6-.4 1-1 1ZM9 12c1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3 1.3 3 3 3Zm0-4c.6 0 1 .4 1 1s-.4 1-1 1-1-.4-1-1 .4-1 1-1Z"/>
-  </symbol>
-  <symbol id="video">
-    <path d="M21.5 6.4c-.3 0-.5 0-.8.2L17 8.8V8c0-1.7-1.3-3-3-3H4C2.3 5 1 6.3 1 8v8c0 1.7 1.3 3 3 3h10c1.7 0 3-1.3 3-3v-1.1l3.7 2.4c.3.2.5.2.8.2.5 0 1-.2 1.3-.7.2-.2.3-.5.3-.8V7.9c0-.8-.7-1.5-1.5-1.5ZM15 16c0 .6-.4 1-1 1H4c-.6 0-1-.4-1-1V8c0-.6.4-1 1-1h10c.6 0 1 .4 1 1v8Zm6-.9-4-2.7V11l4-2.3v6.4Z"/>
-  </symbol>
-  <symbol id="lock-alert-outline">
-    <path d="M10 17C8.9 17 8 16.1 8 15C8 13.9 8.9 13 10 13C11.1 13 12 13.9 12 15S11.1 17 10 17M16 20V10H4V20H16M16 8C17.1 8 18 8.9 18 10V20C18 21.1 17.1 22 16 22H4C2.9 22 2 21.1 2 20V10C2 8.9 2.9 8 4 8H5V6C5 3.2 7.2 1 10 1S15 3.2 15 6V8H16M10 3C8.3 3 7 4.3 7 6V8H13V6C13 4.3 11.7 3 10 3M22 7H20V13H22V7M22 15H20V17H22V15Z" />
-  </symbol>
-  <symbol id="styling" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>
-    <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>
-    <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>
-    <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
-    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>
-  </symbol>
-  <symbol id="content">
-    <path d="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z"/>
-  </symbol>
-  <symbol id="layout">
-    <path d="M3,3V21H21V3H3M5,5H19V19H5V5M7,7V9H17V7H7M7,11V13H17V11H7M7,15V17H14V15H7Z"/>
-  </symbol>
-  <symbol id="text">
-    <path d="M20 8c-.6 0-1-.4-1-1V5H5v2c0 .6-.4 1-1 1s-1-.4-1-1V4c0-.6.4-1 1-1h16c.6 0 1 .4 1 1v3c0 .6-.4 1-1 1Zm-4 12c0-.6-.4-1-1-1H9c-.6 0-1 .4-1 1s.4 1 1 1h6c.6 0 1-.4 1-1ZM11 5v15.1c0 .5.4.9 1 .9s1-.4 1-.9V5"/>
-  </symbol>
-  <symbol id="content-positioning">
-    <path d="M19 21.8H5c-1.5 0-2.8-1.2-2.8-2.8V5c0-1.5 1.2-2.8 2.8-2.8h14c1.5 0 2.8 1.2 2.8 2.8v14c0 1.5-1.2 2.8-2.8 2.8ZM5 3.8c-.7 0-1.2.6-1.2 1.2v14c0 .7.6 1.2 1.2 1.2h14c.7 0 1.2-.6 1.2-1.2V5c0-.7-.6-1.2-1.2-1.2H5ZM10 9h4c.6 0 1 .4 1 1v4c0 .6-.4 1-1 1h-4c-.6 0-1-.4-1-1v-4c0-.6.4-1 1-1Zm2.8-2v-.3c.3 0 .6 0 .8-.2.3-.3.3-.8 0-1.1l-1-1s-.2-.1-.2-.2h-.6s-.2 0-.2.2l-1 1c-.3.3-.3.8 0 1.1s.5.3.8.2V7c0 .4.3.8.8.8s.8-.3.8-.8Zm-.5 12.7s.2 0 .2-.2l1-1c.3-.3.3-.8 0-1.1s-.5-.3-.8-.2v-.3c0-.4-.3-.8-.8-.8s-.8.3-.8.8v.3c-.3 0-.6 0-.8.2s-.3.8 0 1.1l1 1s.2.1.2.2h.6Zm-5.8-6.2c.2-.2.3-.5.2-.8H7c.4 0 .8-.3.8-.8s-.3-.8-.8-.8h-.3c0-.3 0-.6-.2-.8s-.8-.3-1.1 0l-1 1s-.1.2-.2.2v.6s0 .2.2.2l1 1c.1.1.3.2.5.2s.4 0 .5-.2Zm12 0 1-1s.1-.2.2-.2v-.6s0-.2-.2-.2l-1-1c-.3-.3-.8-.3-1.1 0s-.3.5-.2.8h-.3c-.4 0-.8.3-.8.8s.3.8.8.8h.3c0 .3 0 .6.2.8s.3.2.5.2.4 0 .5-.2Z"/>
-  </symbol>
-  <symbol id="editor">
-    <path d="M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z" />
-  </symbol>
-  <symbol id="builds">
-    <path d="M21,16.5C21,16.88 20.79,17.21 20.47,17.38L12.57,21.82C12.41,21.94 12.21,22 12,22C11.79,22 11.59,21.94 11.43,21.82L3.53,17.38C3.21,17.21 3,16.88 3,16.5V7.5C3,7.12 3.21,6.79 3.53,6.62L11.43,2.18C11.59,2.06 11.79,2 12,2C12.21,2 12.41,2.06 12.57,2.18L20.47,6.62C20.79,6.79 21,7.12 21,7.5V16.5M12,4.15L10.11,5.22L16,8.61L17.96,7.5L12,4.15M6.04,7.5L12,10.85L13.96,9.75L8.08,6.35L6.04,7.5M5,15.91L11,19.29V12.58L5,9.21V15.91M19,15.91V9.21L13,12.58V19.29L19,15.91Z" />
-  </symbol>
-  <symbol id="templates">
-    <path d="M16 0H8C6.9 0 6 .9 6 2V18C6 19.1 6.9 20 8 20H20C21.1 20 22 19.1 22 18V6L16 0M20 18H8V2H15V7H20V18M4 4V22H20V24H4C2.9 24 2 23.1 2 22V4H4Z" />
-  </symbol>
-  <symbol id="content-copy">
-    <path d="M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z" />
-  </symbol>
-  <symbol id="logout">
-    <path d="M17 7L15.59 8.41L18.17 11H8V13H18.17L15.59 15.58L17 17L22 12M4 5H12V3H4C2.9 3 2 3.9 2 5V19C2 20.1 2.9 21 4 21H12V19H4V5Z" />
-  </symbol>
-  <symbol id="edit">
-		<path d="M5,3C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19H5V5H12V3H5M17.78,4C17.61,4 17.43,4.07 17.3,4.2L16.08,5.41L18.58,7.91L19.8,6.7C20.06,6.44 20.06,6 19.8,5.75L18.25,4.2C18.12,4.07 17.95,4 17.78,4M15.37,6.12L8,13.5V16H10.5L17.87,8.62L15.37,6.12Z" />
-	</symbol>
-	<symbol id="duplicate">
-		<path d="M11,17H4A2,2 0 0,1 2,15V3A2,2 0 0,1 4,1H16V3H4V15H11V13L15,16L11,19V17M19,21V7H8V13H6V7A2,2 0 0,1 8,5H19A2,2 0 0,1 21,7V21A2,2 0 0,1 19,23H8A2,2 0 0,1 6,21V19H8V21H19Z" />
-	</symbol>
-	<symbol id="download-circle-outline">
-	  <path d="M8 17V15H16V17H8M16 10L12 14L8 10H10.5V6H13.5V10H16M12 2C17.5 2 22 6.5 22 12C22 17.5 17.5 22 12 22C6.5 22 2 17.5 2 12C2 6.5 6.5 2 12 2M12 4C7.58 4 4 7.58 4 12C4 16.42 7.58 20 12 20C16.42 20 20 16.42 20 12C20 7.58 16.42 4 12 4Z" />
-	</symbol>
-	<symbol id="delete">
-		<path d="M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z" />
-	</symbol>
-  <symbol id="dots-vertical">
-    <path d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z" />
-  </symbol>
-  <symbol id="dots-horizontal">
-    <path d="M16,12A2,2 0 0,1 18,10A2,2 0 0,1 20,12A2,2 0 0,1 18,14A2,2 0 0,1 16,12M10,12A2,2 0 0,1 12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12M4,12A2,2 0 0,1 6,10A2,2 0 0,1 8,12A2,2 0 0,1 6,14A2,2 0 0,1 4,12Z" />
-  </symbol>
-  <symbol id="chevron-left">
-    <path d="M15.41 16.58 10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.42Z" />
-  </symbol>
-  <symbol id="close">
-    <path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z" />
-  </symbol>
-  <symbol id="file-document-outline">
-    <path d="M6,2A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6M6,4H13V9H18V20H6V4M8,12V14H16V12H8M8,16V18H13V16H8Z" />
-  </symbol>
-  <symbol id="plus-circle-outline">
-    <path d="M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M13,7H11V11H7V13H11V17H13V13H17V11H13V7Z" />
-  </symbol>
-  <symbol id="pencil-outline">
-    <path d="M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z" />
-  </symbol>
-  <symbol id="share">
-    <path d="M21,12L14,5V9C7,10 4,15 3,20C5.5,16.5 9,14.9 14,14.9V19L21,12Z" />
-  </symbol>
-  <symbol id="exit-to-app">
-    <path  d="M11.7,5h4.7c.5,0,1,0,1.3,0,.4,0,.7,0,1.1.3.5.3.9.7,1.2,1.2.2.3.2.7.3,1.1,0,.4,0,.8,0,1.3v5.9c0,.5,0,1,0,1.3,0,.4,0,.7-.3,1.1-.3.5-.7.9-1.2,1.2-.3.2-.7.2-1.1.3-.4,0-.8,0-1.3,0h-4.9c-.2,0-.3,0-.5,0-1.3-.1-2.3-1.2-2.5-2.5,0-.1,0-.3,0-.5h0c0-.5.3-.8.8-.8s.8.3.8.8,0,.3,0,.4c0,.6.5,1.1,1.1,1.1,0,0,.1,0,.4,0h4.8c.6,0,1,0,1.3,0,.3,0,.4,0,.5-.1.2-.1.4-.3.5-.5,0,0,0-.2.1-.5,0-.3,0-.7,0-1.3v-5.9c0-.6,0-1,0-1.3,0-.3,0-.4-.1-.5-.1-.2-.3-.4-.5-.5l.3-.7-.3.7c0,0-.2,0-.5-.1-.3,0-.7,0-1.3,0h-4.6c-.5,0-.6,0-.7,0-.5,0-.9.5-1,1,0,.1,0,.2,0,.7s-.3.8-.8.8-.8-.3-.8-.8h0c0-.5,0-.8,0-1,.2-1.1,1.1-1.9,2.2-2.2.3,0,.6,0,1,0h0ZM6.1,12.5l1,1c.3.3.3.8,0,1.1-.3.3-.8.3-1,0l-2.2-2.2c-.3-.3-.3-.8,0-1.1l2.2-2.2c.3-.3.8-.3,1.1,0,.3.3.3.8,0,1.1,0,0,0,0,0,0l-1,1h6.7c.4,0,.8.3.8.8s-.3.8-.8.8h-6.7Z"/>
-  </symbol>
-  <symbol id="logo">
-    <rect x="25" y="70" width="50" height="8" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="28" y="56" width="20" height="12" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="52" y="50" width="12" height="18" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="30" y="46" width="10" height="8" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="42" y="42" width="16" height="12" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="32" y="30" width="12" height="14" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="48" y="34" width="8" height="6" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="58" y="36" width="10" height="8" rx="1" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="34" y="24" width="6" height="4" rx="0.5" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="42" y="22" width="8" height="6" rx="0.5" fill="none" stroke="#111" stroke-width="2.5"/>
-    <rect x="52" y="26" width="6" height="5" rx="0.5" fill="none" stroke="#111" stroke-width="2.5"/>
-  </symbol>
-  <symbol id="heading">
-    <path d="M19 20h-4a1 1 0 010-2h1v-5H8v5h1a1 1 0 010 2H5a1 1 0 010-2h1V6H5a1 1 0 010-2h4a1 1 0 010 2H8v5h8V6h-1a1 1 0 010-2h4a1 1 0 010 2h-1v12h1a1 1 0 010 2z"/>
-  </symbol>
-  <symbol id="spacing">
-    <path d="M4 3a1 1 0 100 2 1 1 0 100-2M8 3a1 1 0 100 2 1 1 0 100-2M12 3a1 1 0 100 2 1 1 0 100-2M16 3a1 1 0 100 2 1 1 0 100-2M20 3a1 1 0 100 2 1 1 0 100-2M4 7a1 1 0 100 2 1 1 0 100-2M20 7a1 1 0 100 2 1 1 0 100-2M4 11a1 1 0 100 2 1 1 0 100-2M20 11a1 1 0 100 2 1 1 0 100-2M4 15a1 1 0 100 2 1 1 0 100-2M20 15a1 1 0 100 2 1 1 0 100-2M4 19a1 1 0 100 2 1 1 0 100-2M8 19a1 1 0 100 2 1 1 0 100-2M12 19a1 1 0 100 2 1 1 0 100-2M16 19a1 1 0 100 2 1 1 0 100-2M20 19a1 1 0 100 2 1 1 0 100-2M17 16V8a1 1 0 00-1-1H8a1 1 0 00-1 1v8a1 1 0 001 1h8a1 1 0 001-1zM9 9h6v6H9z" />
-  </symbol>
-</Iconset>
+<CopyCheckDialog bind:open={copyCheckOpen} report={copyCheckReport} oncopy={copyAfterCheck} />
+
+<!-- Always mounted, so opening it slides in instead of appearing already open. -->
+<BuildSettingsSheet
+  bind:open={settingsOpen}
+  buildId={appState.currentBuildId}
+  name={appState.buildName ?? ""}
+  brand={appState.brand}
+  readonly={appState.isReadOnly}
+  onrename={handleRename}
+  onbrandchange={handleBrandChange}
+  onleave={handleLeftBuild}
+  onviewhistory={openHistory}
+/>
+
+<VersionHistorySheet
+  bind:open={historyOpen}
+  buildId={appState.currentBuildId}
+  buildName={appState.buildName ?? ""}
+  currentVersion={appState.currentVersion}
+  dirty={appState.isDirty}
+  readonly={appState.isViewOnly}
+  status={appState.buildStatus ?? "Draft"}
+  onrestored={handleRestored}
+/>
+
+<AppIconset />
 
 <div class="app">
   <AppHeader leading={headerLeading} trailing={headerTrailing} />
   <NavigationRail>
     <NavigationRailItem href={"/editor"} active={activeRoute === "editor"} data-sveltekit-preload-data="tap">
       {#snippet icon()}
-				<Icon>
+        <Icon>
           <use href="#editor" />
         </Icon>
-			{/snippet}
-			Editor
+      {/snippet}
+      Editor
     </NavigationRailItem>
-    <NavigationRailItem href={"/editor/builds"} active={activeRoute === "builds"} data-sveltekit-preload-data="tap">
-			{#snippet icon()}
-				<Icon>
-					<use href="#builds" />
-				</Icon>
-			{/snippet}
-			Builds
-		</NavigationRailItem>
-		<NavigationRailItem href={"/editor/templates"} active={activeRoute === "templates"} data-sveltekit-preload-data="tap">
-			{#snippet icon()}
-				<Icon>
-					<use href="#templates" />
-				</Icon>
-			{/snippet}
-			Templates
-		</NavigationRailItem>
+    <NavigationRailItem href={"/builds"} active={activeRoute === "builds"} data-sveltekit-preload-data="tap">
+      {#snippet icon()}
+        <Icon>
+          <use href="#builds" />
+        </Icon>
+      {/snippet}
+      Builds
+    </NavigationRailItem>
+    <NavigationRailItem href="/library" disabled active={activeRoute === "library"}>
+      {#snippet icon()}
+        <Icon>
+          <use href="#library" />
+        </Icon>
+      {/snippet}
+      Library
+    </NavigationRailItem>
+    {#if appState.can("manageUsers")}
+      <div class="app-rail-divider" role="separator"></div>
+      <NavigationRailItem href="/users" active={activeRoute === "users"} data-sveltekit-preload-data="tap">
+        {#snippet icon()}
+          <span class="app-rail-count-wrap">
+            <Icon>
+              <use href="#users" />
+            </Icon>
+            {#if appState.pendingRequests > 0}
+              <span class="app-rail-count" aria-hidden="true">{appState.pendingRequests > 9 ? "9+" : appState.pendingRequests}</span>
+            {/if}
+          </span>
+        {/snippet}
+        Users
+        {#if appState.pendingRequests > 0}
+          <span class="app-visually-hidden">, {appState.pendingRequests} waiting for access</span>
+        {/if}
+      </NavigationRailItem>
+    {/if}
     {#snippet end()}
       {@render navigationRailEnd()}
     {/snippet}
@@ -566,12 +950,67 @@
   {@render children?.()}
 </div>
 
+{#if notice}
+  <div class="app-toast" role="status">{notice}</div>
+{/if}
+
 <style>
+  /* The number of access requests waiting, on the corner of the Users icon. */
+  .app-rail-count-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .app-rail-count {
+    position: absolute;
+    inset-block-start: -.375rem;
+    inset-inline-start: 55%;
+    min-inline-size: 1rem;
+    block-size: 1rem;
+    padding-inline: .25rem;
+    box-sizing: border-box;
+    border-radius: 999px;
+    background-color: #b3261e;
+    color: #fff;
+    font-size: .6875rem;
+    font-weight: 700;
+    line-height: 1rem;
+    text-align: center;
+  }
+
+  .app-visually-hidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* Sets the admin-only item apart from the everyday ones. */
+  .app-rail-divider {
+    align-self: stretch;
+    inline-size: 2rem;
+    margin-inline: auto;
+    margin-block: .25rem;
+    border-block-start: 1px solid #d9dce3;
+  }
+
   .app {
+    /* Every Select in the app: the same border colour as the other fields, darker on hover and focus. */
+    --wcag-ui-select-border-color: #8b929c;
+    --wcag-ui-select-border-color-hover: #2a508f;
+    --wcag-ui-select-border-color-focus: #2a508f;
+    /* Heading sizes, so a heading is the same size wherever it appears: page and panel titles, headings inside a
+       panel, and the small uppercase labels that group a list. Change one here and every page follows. */
+    --app-heading-page-size: 1.5rem;
+    --app-heading-section-size: 1.125rem;
+    --app-heading-label-size: .75rem;
+    --app-heading-weight: 700;
     display: grid;
     grid-template-areas:
-			"header header header"
-			"rail sidebar preview";
+      "header header header"
+      "rail sidebar preview";
     grid-template-columns: minmax(0, auto) minmax(0, auto) 1fr;
     grid-template-rows: minmax(0, auto) 1fr;
     height: 100dvh;
@@ -595,8 +1034,133 @@
     text-decoration: none;
   }
 
-  .app-save-status {
+  .app-brand {
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: #212121;
+    white-space: nowrap;
+  }
+
+  /* The editable build name. The split button fills this box and its label is cut with an ellipsis. */
+  .app-build-name {
+    --app-build-name-max-width: min(20rem, 30vw);
+
+    display: inline-flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: var(--app-build-name-max-width);
+  }
+
+  .app-build-name > :global(*) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The name button gives up width before the menu button does, and cuts its text */
+  .app-build-name :global(button:first-child) {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* View-only header: the build name and who is editing, as plain text. */
+  .app-view-only-name {
+    max-width: 18rem;
+    overflow: hidden;
+    font-size: .9375rem;
+    font-weight: 700;
+    color: #212121;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .app-view-only-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .375rem;
+    padding: .25rem .75rem;
+    border-radius: 9999px;
+    background: #eef1f7;
+    color: #3a3f4b;
     font-size: .875rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  @media (forced-colors: active) {
+    .app-view-only-pill {
+      border: 1px solid CanvasText;
+    }
+  }
+
+  /* The inspect button is a rounded square as tall as the preview size buttons beside it, with the same corners as
+     the other header buttons. */
+
+  /* Each preview size segment is a square: as wide as the control is tall, less the track padding either side. */
+  :global(.app-device-toggle .wcag-ui-segmented-button__face) {
+    min-width: calc(var(--wcag-ui-segmented-height) - 2 * var(--wcag-ui-segmented-track-padding));
+    padding-inline: 0;
+  }
+
+  /* An inline icon in a text span sits on the baseline and ends up off-center, so center it in a flex box. */
+  :global(.app-device-toggle .wcag-ui-segmented-button__text) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* An inline svg sits on the text baseline and ends up off-center, so make it a block. */
+  :global(.wcag-ui-button.app-inspect-button svg) {
+    display: block;
+  }
+
+  /* Undo and redo are ghost buttons: near-black, and a pale grey when there is nothing to undo or redo.
+     Button already gives a disabled ghost button no fill. */
+  :global(.wcag-ui-button.app-history-button) {
+    --wcag-ui-button-color: #1f1f1f;
+    --wcag-ui-button-disabled-font-color: #b9bcc5;
+  }
+
+  .app-inspect-tip {
+    display: flex;
+    flex-direction: column;
+    gap: .125rem;
+    padding: .25rem;
+  }
+
+  .app-inspect-tip strong {
+    font-size: .875rem;
+  }
+
+  /* Tooltip corners match the buttons and menus (the library default is 3px). */
+  :global(.wcag-ui-tooltip) {
+    --wcag-ui-tooltip-border-radius: .5rem;
+  }
+
+  .app-header-divider {
+    align-self: center;
+    flex: none;
+    width: 1px;
+    height: 1.75rem;
+    background: #d1d1d1;
+  }
+
+  .app-toast {
+    position: fixed;
+    inset-block-end: 1.5rem;
+    inset-inline: 0;
+    z-index: 600;
+    width: fit-content;
+    max-width: calc(100vw - 2rem);
+    margin-inline: auto;
+    padding: .75rem 1.25rem;
+    border-radius: .5rem;
+    background: #212121;
+    color: #fff;
+    font-size: .9375rem;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .3);
   }
 
   .exit-dialog-actions {
