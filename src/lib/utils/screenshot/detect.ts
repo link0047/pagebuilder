@@ -28,6 +28,28 @@ export function createForeignObjectSVG(
 // character pasted into a heading, makes the browser refuse the whole drawing, so they are dropped.
 const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 
+// Asks the XML parser what is wrong with the markup and shows the text around it, so the cause can be found
+// without having the page. Empty when the markup parses (then the cause is something else, like its size).
+function describeXmlProblem(markup: string): string {
+  try {
+    const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+    const problem = doc.querySelector("parsererror");
+    if (!problem) return "";
+
+    const text = (problem.textContent ?? "").replace(/\s+/g, " ").trim();
+    const position = /line (\d+)(?: at)? column (\d+)/i.exec(text);
+    const reason = text.replace(/Below is.*$/i, "").replace(/^.*?error[^:]*:\s*/i, "").trim().slice(0, 90);
+    if (!position) return reason;
+
+    const line = markup.split("\n")[Number(position[1]) - 1] ?? "";
+    const column = Number(position[2]);
+    const around = line.slice(Math.max(0, column - 60), column + 30).replace(/\s+/g, " ");
+    return `${reason} near “${around}”`;
+  } catch {
+    return "";
+  }
+}
+
 export function loadSerializedSVG(svg: Node): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     let markup = new XMLSerializer().serializeToString(svg).replace(XML_INVALID, "");
@@ -38,7 +60,10 @@ export function loadSerializedSVG(svg: Node): Promise<HTMLImageElement> {
     const img = new Image();
     img.onload = () => resolve(img);
     // A failed load only gives a bare error event, so say what was being loaded.
-    img.onerror = () => reject(new Error(`The page drawing could not be loaded as an image (${Math.round(markup.length / 1024)} KB)`));
+    img.onerror = () => {
+      const problem = describeXmlProblem(markup);
+      reject(new Error(`The page drawing could not be loaded as an image (${Math.round(markup.length / 1024)} KB)${problem ? `: ${problem}` : ""}`));
+    };
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
   });
 }
