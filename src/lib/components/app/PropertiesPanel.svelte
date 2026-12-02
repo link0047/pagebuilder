@@ -17,6 +17,8 @@
   import TabList from "#lib/components/wcag-ui/TabList.svelte";
   import TabPanel from "#lib/components/wcag-ui/TabPanel.svelte";
   import ColorPicker from "#lib/components/wcag-ui/ColorPicker.svelte";
+  import SwatchGroup from "#lib/components/wcag-ui/SwatchGroup.svelte";
+  import Swatch from "#lib/components/wcag-ui/Swatch.svelte";
   import Chip from "#lib/components/wcag-ui/Chip.svelte";
   import Select from "#lib/components/wcag-ui/Select.svelte";
   import Group from "#lib/components/wcag-ui/Group.svelte";
@@ -73,7 +75,7 @@
 
   const SIMPLE_CONTROLS = [
     "segmentedbutton", "textfield", "textarea", "select",
-    "colorpicker", "hint", "number", "checkbox", "switch",
+    "colorpicker", "swatches", "hint", "number", "checkbox", "switch",
     "spacing-field", "link-field", "image-url-field", "slider",
     "group", "labelled-card", "tabs", "device-layout", "device-segmented", "device-position", "anchor-picker", "layout-picker", "presets", "preset-tiles", "size-chips", "disclosure", "divider", "stepper", "rich-text",
   ];
@@ -123,7 +125,8 @@
   /** Whether a control's showWhen condition holds. A control with none is always shown. */
   function showing(when: NonNullable<ControlSchema["showWhen"]>): boolean {
     const value = getValue(when.property) ?? when.default;
-    return when.in.includes(String(value));
+    if (when.filled) return value !== undefined && value !== null && String(value).trim() !== "";
+    return (when.in ?? []).includes(String(value));
   }
 
   /** The starting value: a fixed default, or one chosen by another property (a heading's level). */
@@ -329,7 +332,7 @@
     <div class="app-properties-panel__inheritable">
       {#if control.showAs === "select"}
         <!-- Many or long labels, like font weights, fit better in a dropdown than in a row of buttons. -->
-        <Select indicator="chevron"
+        <Select indicator="chevron" shape="curved"
           label={control.label ?? ""}
           value={shown}
           description={control.description}
@@ -427,14 +430,16 @@
   {:else if control.type === "anchor-picker" && prop}
     <!-- Stored values can use other words than the picker's (inline-left for Middle left), so map both ways. -->
     {@const toStored = (anchor: Anchor) => control.anchors?.[anchor] ?? anchor}
+    {@const offered = (control.only ?? []).filter((name): name is Anchor => (ANCHORS as readonly string[]).includes(name))}
     {@const toAnchor = (stored: unknown): Anchor =>
-      ANCHORS.find((anchor) => toStored(anchor) === stored) ?? "center"}
+      ANCHORS.find((anchor) => toStored(anchor) === stored) ?? offered[0] ?? "center"}
     {@const own = getValue(prop)}
     <div class="app-properties-panel__inheritable">
       <AnchorPicker
         label={control.label ?? ""}
         description={control.description}
         disabled={appState.isReadOnly}
+        only={offered.length > 0 ? offered : undefined}
         value={toAnchor(own || inheritedValue(control) || startingValue(control))}
         onchange={(next) => setValue(prop, toStored(next))}
       />
@@ -510,13 +515,22 @@
     {#snippet badgeChip()}<Chip size="xs">{control.badge}</Chip>{/snippet}
     <Textfield
       type="number"
+      min={control.min}
+      step={control.step}
       label={control.label || ""}
       placeholder={control.placeholder}
       description={control.description}
       labelTrailing={control.badge ? badgeChip : undefined}
       shape="curved"
       value={getValue(prop as string) || control.defaultValue}
-      oninput={(event: Event) => prop && setValue(prop, (event.target as HTMLInputElement).value)}
+      oninput={(event: Event) => {
+        if (!prop) return;
+        const typed = (event.target as HTMLInputElement).value;
+        // An emptied number is no number: the property is removed, not saved as "". A component that asks
+        // whether a sale price exists (the product card's struck-through price) would otherwise still see one.
+        if (typed.trim() === "") appState.removeProperty(address(prop));
+        else setValue(prop, typed);
+      }}
     />
 
   {:else if control.type === "rich-text"}
@@ -540,7 +554,7 @@
     />
 
   {:else if control.type === "select"}
-    <Select indicator="chevron"
+    <Select indicator="chevron" shape="curved"
       label={control.label ?? ""}
       value={getValue(prop as string) || control.defaultValue}
       description={control.description}
@@ -557,6 +571,22 @@
       value={getValue(prop as string) || control.defaultValue}
       onchange={(value) => prop && setValue(prop, value)}
     />
+
+  {:else if control.type === "swatches" && prop}
+    {@const swatches = control.swatches ?? []}
+    {@const current = (getValue(prop) || control.defaultValue) as string | undefined}
+    <!-- The group shows no text of its own for the chosen swatch, so its name goes in the description line. -->
+    <SwatchGroup
+      label={control.label ?? ""}
+      size="sm"
+      disabled={appState.isReadOnly}
+      description={swatches.find((swatch) => swatch.value === current)?.label ?? control.description}
+      bind:value={() => current, (next) => next !== undefined && setValue(prop, String(next))}
+    >
+      {#each swatches as swatch (swatch.value)}
+        <Swatch value={swatch.value} color={swatch.color} label={swatch.label} />
+      {/each}
+    </SwatchGroup>
 
   {:else if control.type === "checkbox"}
     <Checkbox
@@ -718,11 +748,26 @@
     </Tabs>
 
   {:else if control.type === "group"}
-    <Group direction={control.direction ?? "horizontal"} gap={control.gap}>
-      {#each control.controls || [] as child}
-        {@render renderControls(child, basePath, index)}
-      {/each}
-    </Group>
+    {#if (control.direction ?? "horizontal") === "horizontal"}
+      <!-- Equal columns, tops aligned: fields whose descriptions differ in length must not shift each other. -->
+      <div
+        class="app-properties-panel__row"
+        style:grid-template-columns="repeat({(control.controls || []).length || 1}, minmax(0, 1fr))"
+        style:gap={control.gap}
+      >
+        {#each control.controls || [] as child}
+          <div class="app-properties-panel__row-cell">
+            {@render renderControls(child, basePath, index)}
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <Group direction="vertical" gap={control.gap}>
+        {#each control.controls || [] as child}
+          {@render renderControls(child, basePath, index)}
+        {/each}
+      </Group>
+    {/if}
   {/if}
 {/snippet}
 
@@ -880,6 +925,21 @@
   .app-properties-panel__presets-label {
     font-size: 0.875rem;
     font-weight: 500;
+  }
+
+  /* Seven swatches and their gaps fit one row of the panel. */
+  .app-properties-panel :global(.wcag-ui-swatch-group) {
+    --wcag-ui-swatch-group-items-gap: .625rem;
+  }
+
+  .app-properties-panel__row {
+    display: grid;
+    align-items: start;
+    gap: 0.75rem;
+  }
+
+  .app-properties-panel__row-cell {
+    min-width: 0;
   }
 
   .app-properties-panel__presets-row {

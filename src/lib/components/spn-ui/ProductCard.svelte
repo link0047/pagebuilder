@@ -18,6 +18,7 @@
     position?: BadgePosition;
     gap?: string;
     size?: ChipProps["size"];
+    shape?: ChipProps["shape"];
     color?: ChipProps["color"];
     variant?: ChipProps["variant"];
     customColor?: CustomColor;
@@ -27,7 +28,8 @@
     href?: string;
     src?: { desktop?: string; tablet?: string; mobile?: string };
     name: string;
-    price: { original: number; sale?: number | null };
+    // The editor stores what was typed, so these can be text like "19.99" as well as numbers.
+    price: { original: number | string; sale?: number | string | null };
     badge?: BadgeConfig;
   }
 
@@ -42,15 +44,34 @@
   }: Props = $props();
 
   const resolvedSrc = $derived.by(() => {
-    const mobile = src.mobile ?? "";
-    const tablet = src.tablet ?? mobile;
-    const desktop = src.desktop ?? tablet;
+    // || and not ??, so a cleared field (an empty string) falls back to the smaller size like an unset one.
+    const mobile = src.mobile || "";
+    const tablet = src.tablet || mobile;
+    const desktop = src.desktop || tablet;
     return { desktop, tablet, mobile };
   });
 
   let tag = $derived(href ? "a" : "div");
-  let currentPrice = $derived(Number(price.sale ?? price.original) || 0);
-  let onSale = $derived(price.sale != null);
+
+  // A price is a number, or nothing. An empty field is nothing: Number("") is 0, which would read as a real price.
+  function toPrice(value: unknown): number | null {
+    if (value === null || value === undefined || String(value).trim() === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  const original = $derived(toPrice(price.original) ?? 0);
+  const sale = $derived(toPrice(price.sale));
+  // On sale only with a real sale price that is lower than the original. A sale price that is empty, zero or not
+  // lower would otherwise show a struck-through price that makes no sense.
+  const onSale = $derived(sale !== null && sale > 0 && sale < original);
+  const current = $derived(onSale && sale !== null ? sale : original);
+
+  // Whole cents, so $19.995 can't show as "$19" and ".00". 24 shows as 24 and 24.5 as 24.50.
+  const cents = $derived(Math.round(current * 100));
+  const dollars = $derived(Math.floor(cents / 100));
+  const centsText = $derived(String(cents % 100).padStart(2, "0"));
+  const money = (amount: number) => (Number.isInteger(amount) ? String(amount) : amount.toFixed(2));
 
   // Chip reads its colors from --wcag-ui-chip-* variables. Setting them on the chip itself
   // (not the wrapper) is what lets them beat the chip's own color classes.
@@ -80,13 +101,13 @@
         <source media="(min-width: {BREAKPOINTS.tablet}px)" srcset={resolvedSrc.tablet} />
         <Image width={300} height={300} src={resolvedSrc.mobile} alt="" />
       </picture>
-      {#if badge}
+      {#if badge?.text?.trim()}
         <div
           class="spn-ui-product-card__badge"
           data-position={badge.position ?? "top-left"}
           style:--spn-ui-product-card-badge-inset-gap={badge.gap ?? ".25rem"}
         >
-          <Chip color={badge.color} size={badge.size} variant={badge.variant} style={badgeStyle}>
+          <Chip color={badge.color} size={badge.size} shape={badge.shape} variant={badge.variant} style={badgeStyle}>
             {badge.text}
           </Chip>
         </div>
@@ -96,18 +117,16 @@
       <div class="spn-ui-product-card__price">
         <span class="spn-ui-product-card__price-current" aria-hidden="true">
           <span class="spn-ui-product-card__price-symbol">$</span>
-          <span class="spn-ui-product-card__price-dollars">{Math.floor(currentPrice)}</span>
-          <span class="spn-ui-product-card__price-cents">
-            {currentPrice.toFixed(2).split(".")[1]}
-          </span>
+          <span class="spn-ui-product-card__price-dollars">{dollars}</span>
+          <span class="spn-ui-product-card__price-cents">{centsText}</span>
         </span>
         {#if onSale}
           <s class="spn-ui-product-card__price-original">
-            ${price.original}
+            ${money(original)}
           </s>
         {/if}
         <span class="spn-ui-product-card__sr-only">
-          {onSale ? `Sale price $${currentPrice}, was $${price.original}` : `$${currentPrice}`}
+          {onSale ? `Sale price $${money(current)}, was $${money(original)}` : `$${money(current)}`}
         </span>
       </div>
       <span class="spn-ui-product-card__name">{name}</span>

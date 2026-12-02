@@ -14,7 +14,12 @@
 
   export type Anchor = (typeof ANCHORS)[number];
 
-  const COLUMNS = 3;
+  const CORNERS: readonly Anchor[] = ["top-left", "top-right", "bottom-left", "bottom-right"];
+
+  /** A list made only of corners is drawn as a 2 x 2 grid, anything else as the full 3 x 3. */
+  function columnsFor(cells: readonly Anchor[]): number {
+    return cells.every((cell) => CORNERS.includes(cell)) ? 2 : 3;
+  }
 
   /** Path data from the placement-*.svg files: 24 x 18 viewBox, drawn with a 2.4 round stroke. */
   const ICON_PATHS: Record<Anchor, string> = {
@@ -43,22 +48,22 @@
 
   /**
    * Where an arrow key (or Home/End) sends focus from `index`. Edges stop instead of wrapping,
-   * because the control is a picture of a 3 x 3 area. Returns null for keys it doesn't handle.
+   * because the control is a picture of an area. Returns null for keys it doesn't handle.
    */
-  function targetIndex(index: number, key: string): number | null {
+  function targetIndex(index: number, key: string, columns: number, count: number): number | null {
     switch (key) {
       case "ArrowLeft":
-        return index % COLUMNS > 0 ? index - 1 : index;
+        return index % columns > 0 ? index - 1 : index;
       case "ArrowRight":
-        return index % COLUMNS < COLUMNS - 1 ? index + 1 : index;
+        return index % columns < columns - 1 && index + 1 < count ? index + 1 : index;
       case "ArrowUp":
-        return index >= COLUMNS ? index - COLUMNS : index;
+        return index >= columns ? index - columns : index;
       case "ArrowDown":
-        return index < ANCHORS.length - COLUMNS ? index + COLUMNS : index;
+        return index + columns < count ? index + columns : index;
       case "Home":
         return 0;
       case "End":
-        return ANCHORS.length - 1;
+        return count - 1;
       default:
         return null;
     }
@@ -96,6 +101,11 @@
      * group already announces the selection, so the text is hidden from assistive tech.
      */
     showValue?: boolean;
+    /**
+     * Offer only some of the nine places, in the order given. Four corners make a 2 x 2 grid.
+     * For things that can only sit in a corner, like a badge on an image.
+     */
+    only?: readonly Anchor[];
   };
 
   let {
@@ -110,12 +120,15 @@
     disabled = false,
     labels,
     showValue = true,
+    only,
     class: className,
     ...restProps
   }: Props = $props();
 
   // Like a native radio group, the selected cell is the single tab stop.
-  const tabStop = $derived(Math.max(ANCHORS.indexOf(value), 0));
+  const cells = $derived<readonly Anchor[]>(only && only.length > 0 ? only : ANCHORS);
+  const columns = $derived(columnsFor(cells));
+  const tabStop = $derived(Math.max(cells.indexOf(value), 0));
 
   function nameOf(anchor: Anchor): string {
     return labels?.[anchor] ?? DEFAULT_LABELS[anchor];
@@ -138,7 +151,7 @@
       return;
     }
 
-    const target = targetIndex(index, event.key);
+    const target = targetIndex(index, event.key, columns, cells.length);
 
     if (target === null) {
       return;
@@ -147,7 +160,7 @@
     event.preventDefault();
 
     // Selection follows focus, as in a native radio group. The cells are the grid's only children.
-    select(ANCHORS[target]);
+    select(cells[target]);
     (event.currentTarget.parentElement?.children[target] as HTMLElement | undefined)?.focus();
   }
 </script>
@@ -160,11 +173,12 @@
         id={field.id}
         role="radiogroup"
         class="app-anchor-picker__grid"
+        style:grid-template-columns="repeat({columns}, var(--app-anchor-picker-cell-width))"
         aria-labelledby="{field.id}-label"
         aria-describedby={field["aria-describedby"]}
         aria-disabled={disabled || undefined}
       >
-        {#each ANCHORS as anchor, index (anchor)}
+        {#each cells as anchor, index (anchor)}
           {@const selected = anchor === value}
           <Button
             class="app-anchor-picker__cell"

@@ -276,4 +276,13 @@
   <symbol id="clear-format" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 4.5h8M13 4.5 10.5 15"/><path d="M13 14.5l5 5M18 14.5l-5 5"/>
   </symbol>
+  <symbol id="shape-rounded" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="7" width="18" height="10" rx="3"/>
+  </symbol>
+  <symbol id="shape-pill" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="7" width="18" height="10" rx="5"/>
+  </symbol>
+  <symbol id="shape-square" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="7" width="18" height="10" rx="0"/>
+  </symbol>
 </Iconset>

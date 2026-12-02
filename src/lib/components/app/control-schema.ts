@@ -21,6 +21,7 @@ export type ControlSchema = {
     | "textarea"
     | "number"
     | "colorpicker"
+    | "swatches"          // SwatchGroup: round color swatches, one per entry in `swatches`. Stores the entry's `value`.
     | "checkbox"
     | "switch"            // SwitchField: an on/off toggle with a label and description
     | "select"
@@ -36,7 +37,7 @@ export type ControlSchema = {
     | "device-layout"     // DeviceLayoutField: span, visibility and overlay per device, with override chips
     | "device-segmented"  // DeviceSegmentedField: one choice per device (e.g. button size), with inherit chips
     | "device-position"   // DevicePositionField: free-form grid position per device, behind a switch
-    | "anchor-picker"     // AnchorPicker: a 3 x 3 grid for where something sits. `anchors` maps names that differ.
+    | "anchor-picker"     // AnchorPicker: a 3 x 3 grid for where something sits. `anchors` maps names that differ; `only` limits the places (four corners make 2 x 2).
     | "presets"           // Quick-pick buttons that write a ready-made value to `property`. See `presets`.
     | "preset-tiles"      // PresetTiles: illustrated tiles that write a ready-made length. `presets`, `art`, optional `alsoWrite`.
     | "size-chips"        // SizeChips: a Default chip that clears the value, then chips that write a length. Pairs with a slider.
@@ -52,8 +53,9 @@ export type ControlSchema = {
    * Show this control only while another property has one of the listed values. `default` is what that
    * property counts as while it is unset, so a switch that starts on says `default: true`.
    * Values are compared as text, so `in: ["true"]` matches a stored true.
+   * `filled: true` shows the control while the property has any text at all, whatever it says.
    */
-  showWhen?: { property: string; in: string[]; default?: string | number | boolean };
+  showWhen?: { property: string; in?: string[]; filled?: boolean; default?: string | number | boolean };
   /**
    * stepper: the starting value is the whole-number part of another property (cards per click follows cards
    * visible). Used while this one is unset; `defaultValue` is the fallback when the other is unset too.
@@ -172,6 +174,13 @@ export type ControlSchema = {
    * map it here: { "middle-left": "inline-left" } stores inline-left when the author picks Middle left.
    */
   anchors?: Partial<Record<string, string>>;
+  /**
+   * swatches: one round swatch per entry. `value` is what is stored (a name like "success", not the color),
+   * `color` is any CSS color for the swatch, and `label` is its name, read aloud and shown under the group.
+   */
+  swatches?: { value: string; label: string; color: string }[];
+  /** anchor-picker: offer only these places (stored names, before `anchors` maps them). Four corners draw a 2 x 2 grid. */
+  only?: string[];
   /**
    * slider, segmentedbutton, switch, anchor-picker and layout-picker: paths to read, in order, when this one is empty. The control then shows the
    * inherited value, and once a value is set a button (labelled `inheritLabel`) clears it again.

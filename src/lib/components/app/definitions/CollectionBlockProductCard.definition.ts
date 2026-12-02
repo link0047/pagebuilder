@@ -14,7 +14,8 @@ export const collectionBlockProductCard = defineComponent({
             type: "textfield",
             label: "Product Name",
             property: "props.name",
-            placeholder: "e.g. Classic White Sneaker"
+            placeholder: "e.g. Classic White Sneaker",
+            description: "Shown under the price"
           },
           {
             type: "link-field",
@@ -25,15 +26,28 @@ export const collectionBlockProductCard = defineComponent({
             description: "Relative or absolute URL to the product page"
           },
           {
-            type: "number",
-            label: "Original Price",
-            property: "props.price.original",
-          },
-          {
-            type: "number",
-            label: "Sale Price",
-            property: "props.price.sale",
-            description: "Leave empty if not on sale"
+            type: "group",
+            direction: "horizontal",
+            controls: [
+              {
+                type: "number",
+                label: "Original Price",
+                property: "props.price.original",
+                placeholder: "24.99",
+                min: 0,
+                step: 0.01,
+                description: "In dollars"
+              },
+              {
+                type: "number",
+                label: "Sale Price",
+                property: "props.price.sale",
+                placeholder: "19.99",
+                min: 0,
+                step: 0.01,
+                description: "Leave empty if not on sale. Must be lower than the original"
+              }
+            ]
           }
         ]
       },
@@ -64,7 +78,7 @@ export const collectionBlockProductCard = defineComponent({
                     label: "Image URL",
                     property: "props.src.tablet",
                     placeholder: "https://example.com/image.jpg",
-                    description: "Used from 668px"
+                    description: "Used from 668px — inherits mobile if empty"
                   }
                 ]
               },
@@ -76,7 +90,7 @@ export const collectionBlockProductCard = defineComponent({
                     label: "Image URL",
                     property: "props.src.desktop",
                     placeholder: "https://example.com/image.jpg",
-                    description: "Used from 1025px"
+                    description: "Used from 1025px — inherits tablet if empty"
                   }
                 ]
               }
@@ -91,7 +105,7 @@ export const collectionBlockProductCard = defineComponent({
         controls: [
           {
             type: "hint",
-            description: "Displays a small label over the product image. Leave Badge Text empty to hide it."
+            description: "A small label over the product image. Add Badge Text to show it. The style options appear once there is text."
           },
           {
             type: "textfield",
@@ -100,21 +114,18 @@ export const collectionBlockProductCard = defineComponent({
             placeholder: "e.g. Sale, New, 20% Off"
           },
           {
-            type: "select",
+            type: "anchor-picker",
             label: "Position",
             property: "props.badge.position",
+            showWhen: { property: "props.badge.text", filled: true },
             defaultValue: "top-left",
-            options: [
-              { value: "top-left", text: "Top Left" },
-              { value: "top-right", text: "Top Right" },
-              { value: "bottom-left", text: "Bottom Left" },
-              { value: "bottom-right", text: "Bottom Right" }
-            ]
+            only: ["top-left", "top-right", "bottom-left", "bottom-right"]
           },
           {
-            type: "select",
+            type: "segmentedbutton",
             label: "Size",
             property: "props.badge.size",
+            showWhen: { property: "props.badge.text", filled: true },
             defaultValue: "sm",
             options: [
               { value: "sm", text: "Small" },
@@ -123,24 +134,42 @@ export const collectionBlockProductCard = defineComponent({
             ]
           },
           {
-            type: "select",
+            type: "segmentedbutton",
             label: "Shape",
             property: "props.badge.shape",
-            defaultValue: "rounded",
+            showWhen: { property: "props.badge.text", filled: true },
+            defaultValue: "pill",
             options: [
-              { value: "rounded", text: "Rounded" },
-              { value: "pill", text: "Pill" },
-              { value: "square", text: "Square" }
+              { value: "rounded", text: "Rounded", icon: "shape-rounded" },
+              { value: "pill", text: "Pill", icon: "shape-pill" },
+              { value: "square", text: "Square", icon: "shape-square" }
             ]
           },
           {
-            type: "select",
+            type: "segmentedbutton",
             label: "Variant",
             property: "props.badge.variant",
+            showWhen: { property: "props.badge.text", filled: true },
             defaultValue: "filled",
             options: [
               { value: "filled", text: "Filled" },
-              { value: "outlined", text: "Outlined" },
+              { value: "outlined", text: "Outlined" }
+            ]
+          },
+          {
+            type: "swatches",
+            label: "Color",
+            property: "props.badge.color",
+            showWhen: { property: "props.badge.text", filled: true },
+            defaultValue: "default",
+            swatches: [
+              { value: "default", label: "Default (charcoal)", color: "#333335" },
+              { value: "primary", label: "Primary (navy)", color: "#2a508f" },
+              { value: "info", label: "Info (blue)", color: "#0062d1" },
+              { value: "success", label: "Success (green)", color: "#008a00" },
+              { value: "warning", label: "Warning (amber)", color: "#ffb224" },
+              { value: "danger", label: "Danger (red)", color: "#cb2a2f" },
+              { value: "secondary", label: "Secondary (light grey)", color: "#e5e6e7" }
             ]
           }
         ]
