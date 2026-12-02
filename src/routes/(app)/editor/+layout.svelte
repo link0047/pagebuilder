@@ -10,7 +10,7 @@
   import { onMount, setContext, tick } from "svelte";
   import Popover from "#lib/components/wcag-ui/Popover.svelte";
   import SectionBrowser from "#lib/components/app/SectionBrowser.svelte";
-  import { addSection } from "#lib/components/app/add-section.ts";
+  import { addSection, addSavedSection } from "#lib/components/app/add-section.ts";
   import { sectionConfigs } from "#lib/components/app/component-registry.ts";
   import EditorEmptyState from "#lib/components/app/EditorEmptyState.svelte";
   import ViewOnlyBanner from "#lib/components/app/ViewOnlyBanner.svelte";
@@ -86,6 +86,14 @@
     addPicked = true;
     addOpen = false;
     sendToPreview("preview-select", { path: String(addIndex) });
+  }
+
+  async function pickSaved(id: string) {
+    const index = addIndex;
+    if (!(await addSavedSection(appState, id, index))) return;
+    addPicked = true;
+    addOpen = false;
+    sendToPreview("preview-select", { path: String(index) });
   }
 
   // Closed without adding anything (Escape, a click elsewhere): focus goes back to the plus button
@@ -417,7 +425,7 @@
     class="app-add-popover"
   >
     {#if addOpen}
-      <SectionBrowser sections={sectionConfigs} onpick={pickSection} onclose={() => (addOpen = false)} />
+      <SectionBrowser sections={sectionConfigs} onpick={pickSection} onpicksaved={pickSaved} onclose={() => (addOpen = false)} />
     {/if}
   </Popover>
 {/if}

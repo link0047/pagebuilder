@@ -27,6 +27,7 @@ import {
   setBuildArchivedSchema,
   setBuildStatusSchema,
   setBuildThumbnailSchema,
+  reportThumbnailFailureSchema,
   updateBuildSchema,
   uploadThumbnailSchema,
 } from "#lib/schema/builds.js";
@@ -246,6 +247,14 @@ export const setBuildThumbnail = command(setBuildThumbnailSchema, async ({ id, t
     if (rows.length === 0) error(423, "Build is locked by another user");
     return { success: true };
   });
+});
+
+// The editor could not take or save a build's picture. Nothing to change, only a line in the server log with who it
+// was, so a failure that happens on one person's machine can be found.
+export const reportThumbnailFailure = command(reportThumbnailFailureSchema, async ({ buildId, stage, message }) => {
+  const user = requireAuth();
+  console.error(`[thumbnail] ${stage} failed for build ${buildId}, user ${user.id}: ${message}`);
+  return { success: true };
 });
 
 export const setBuildStatus = command(setBuildStatusSchema, async ({ id, baseVersion, status }) => {

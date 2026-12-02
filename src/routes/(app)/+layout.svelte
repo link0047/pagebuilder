@@ -3,7 +3,7 @@
   import type { RootNode } from "#lib/components/types.js";
 
   import { untrack } from "svelte";
-  import { goto } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { page } from "$app/state";
   import AppHeader from "#lib/components/app/AppHeader.svelte";
   import AccountMenu, { type HelpAction } from "#lib/components/app/AccountMenu.svelte";
@@ -48,7 +48,7 @@
   import { BREAKPOINTS } from "#lib/constants/breakpoints.ts";
 
   import { signout, getUser } from "#lib/api/auth.remote.ts";
-  import { createBuild, updateBuild, uploadThumbnail, setBuildThumbnail, setBuildStatus } from "#lib/api/builds.remote.ts";
+  import { createBuild, updateBuild, uploadThumbnail, setBuildThumbnail, setBuildStatus, reportThumbnailFailure } from "#lib/api/builds.remote.ts";
   import { duplicateBuildAction, openBuildAction } from "#lib/api/builds.actions.ts";
   import { refreshLock, releaseLock } from "#lib/api/build-locks.remote.ts";
 
@@ -96,6 +96,33 @@
   // last screenshot still needs one of its own.
   let thumbnailKey: { buildId: string; page: string } | null = null;
   let thumbnailInFlight: Promise<void> = Promise.resolve();
+  // Auto-save takes no picture, so one is taken when editing has gone quiet. See scheduleThumbnail.
+  let thumbnailTimer: ReturnType<typeof setTimeout> | undefined;
+  // The page the person is on their way to, while the picture is taken first. See beforeNavigate below.
+  let leavingForPicture = false;
+
+  // Leaving the editor through the side rail (Builds, Library...) keeps the build open, so Exit never runs and the
+  // picture would stay as it was, however much was auto-saved. Take it first, then carry on to where they were going.
+  // Called here, before the first await below, because beforeNavigate only works while the component is starting up.
+  beforeNavigate((navigation) => {
+    const to = navigation.to;
+    if (navigation.willUnload || !to || leavingForPicture || exiting) return;
+    // Only when leaving the editor page for another page
+    if (!page.url.pathname.startsWith("/editor") || to.url.pathname.startsWith("/editor")) return;
+    const id = appState.currentBuildId;
+    if (!id || !thumbnailStale || appState.isReadOnly || appState.isViewOnly) return;
+
+    navigation.cancel();
+    leavingForPicture = true;
+    const destination = to.url;
+    void flushThumbnail().finally(() => {
+      leavingForPicture = false;
+      // goto, not navigation.to: the cancelled one is over
+      void goto(destination);
+    });
+  });
+
+  $effect(() => () => clearTimeout(thumbnailTimer));
   let undoRef = $state<HTMLButtonElement | null>(null);
   let redoRef = $state<HTMLButtonElement | null>(null);
   let inspectRef = $state<HTMLButtonElement | null>(null);
@@ -349,8 +376,10 @@
       }
 
       thumbnailStale = true;
-      // Auto-save never takes one. A new build gets its first one right away so it isn't a placeholder in the list.
+      // Auto-save takes none right away: it runs while someone is still typing. A new build gets its first one at once
+      // so it isn't a placeholder in the list.
       if (!auto || isNew) takeThumbnail(savedId);
+      else scheduleThumbnail(savedId);
 
       save.set("saved", 2500);
     } catch (error) {
@@ -371,12 +400,26 @@
     thumbnailInFlight = captureAndUploadThumbnail(buildId);
   }
 
+  /**
+   * A picture once editing has gone quiet: the timer starts again at every auto-save, so someone typing is not
+   * interrupted, and it runs only while the same build is still open on the editor page.
+   */
+  function scheduleThumbnail(buildId: string) {
+    clearTimeout(thumbnailTimer);
+    thumbnailTimer = setTimeout(() => {
+      if (thumbnailStale && appState.currentBuildId === buildId && isEditor && !appState.isDirty) takeThumbnail(buildId);
+    }, THUMBNAIL_IDLE_MS);
+  }
+
   /** Takes a screenshot if the build was saved since the last one, and waits for any running. Call before leaving a build. */
   async function flushThumbnail() {
     const id = appState.currentBuildId;
     if (thumbnailStale && id) takeThumbnail(id);
     await thumbnailInFlight;
   }
+
+  // How long editing has to be quiet after an auto-save before a picture is taken.
+  const THUMBNAIL_IDLE_MS = 15_000;
 
   // How big a build's picture is. Lists show it at 280 x 160, so this is twice that and a little taller.
   const PICTURE_WIDTH = 640;
@@ -412,16 +455,30 @@
   }
 
   async function captureAndUploadThumbnail(buildId: string) {
+    // Where it got to, so a failure says which part: the screenshot, the upload, or saving the address.
+    let stage: "screenshot" | "upload" | "save" = "screenshot";
     try {
       const base64 = await capturePreviewImage();
       if (!base64) return;
 
+      stage = "upload";
       const { url } = await uploadThumbnail({ base64, buildId, folder: "builds" });
+      stage = "save";
       await setBuildThumbnail({ id: buildId, thumbnailUrl: url });
     } catch (error) {
-      console.error("Failed to capture thumbnail", error);
-      notify("Your changes are saved, but the picture in Builds couldn't be updated.");
+      const detail = describeFailure(error);
+      console.error(`Failed to capture thumbnail (${stage})`, error);
+      notify(`Your changes are saved, but the picture in Builds couldn't be updated (${stage}: ${detail}).`);
+      // Into the server log too, with who it was
+      void reportThumbnailFailure({ buildId, stage, message: detail }).catch(() => {});
     }
+  }
+
+  /** A short reason for a failure: the HTTP status and message of a failed request, or the error's own message. */
+  function describeFailure(error: unknown): string {
+    const failure = error as { status?: number; body?: { message?: string }; message?: string; name?: string };
+    const message = failure?.body?.message ?? failure?.message ?? String(error);
+    return `${failure?.status ? `${failure.status} ` : ""}${failure?.name && failure.name !== "Error" ? `${failure.name}: ` : ""}${message}`.slice(0, 280);
   }
 
   // A template has no id until it is saved, so its picture is stored under a new one.

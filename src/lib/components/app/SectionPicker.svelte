@@ -11,10 +11,11 @@
     insertOptions: InsertOption[];
     insertIndex: number;
     onpick: (name: string, index: number) => void;
+    onpicksaved?: (id: string, index: number) => void | Promise<void>;
     onclose: () => void;
   };
 
-  let { sections, insertOptions, insertIndex = $bindable(), onpick, onclose }: Props = $props();
+  let { sections, insertOptions, insertIndex = $bindable(), onpick, onpicksaved, onclose }: Props = $props();
 </script>
 
 <section class="app-section-picker" aria-labelledby="app-section-picker-title">
@@ -45,7 +46,7 @@
     </div>
   </div>
 
-  <SectionBrowser {sections} onpick={(name) => onpick(name, insertIndex)} onclose={onclose} autofocus={false} />
+  <SectionBrowser {sections} onpick={(name) => onpick(name, insertIndex)} onpicksaved={(id) => onpicksaved?.(id, insertIndex)} onclose={onclose} autofocus={false} />
 </section>
 
 <style>

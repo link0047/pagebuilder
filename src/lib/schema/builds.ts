@@ -91,6 +91,15 @@ export const setBuildThumbnailSchema = v.object({
   thumbnailUrl: thumbnailUrlSchema
 });
 
+// Where a build's picture failed, so the server log shows it. The picture is a screenshot, an upload and a save,
+// and a failure in any of them is otherwise only in that person's browser console.
+export const THUMBNAIL_FAILURE_STAGES = ["screenshot", "upload", "save"] as const;
+export const reportThumbnailFailureSchema = v.object({
+  buildId: uuidSchema,
+  stage: v.picklist(THUMBNAIL_FAILURE_STAGES, "Invalid stage"),
+  message: v.pipe(v.string(), v.maxLength(300)),
+});
+
 // Status goes through its own command so it can check transitions and roles.
 export const setBuildStatusSchema = v.object({
   id: uuidSchema,

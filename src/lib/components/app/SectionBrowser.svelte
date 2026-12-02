@@ -1,5 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { getSavedSections } from "#lib/api/saved-sections.remote.ts";
+  import { getAppState } from "./app-state.svelte.ts";
+  import type { SavedSectionListItem } from "#lib/types/builds.types.ts";
+  import { sectionTypeLabel } from "#lib/utils/section-type.ts";
   import { DefaultThumb } from "./section-thumbnails/index.ts";
   import { NEW_DAYS, type SectionInfo } from "./section-types.ts";
   import Chip from "#lib/components/wcag-ui/Chip.svelte";
@@ -11,13 +15,15 @@
   export type Props = {
     sections: SectionInfo[];
     onpick: (name: string) => void;
+    /** A saved section from the Library tab was picked. */
+    onpicksaved?: (id: string) => void | Promise<void>;
     /** Escape was pressed. */
     onclose?: () => void;
     /** Focus the search box when it appears. */
     autofocus?: boolean;
   };
 
-  let { sections, onpick, onclose, autofocus = true }: Props = $props();
+  let { sections, onpick, onpicksaved, onclose, autofocus = true }: Props = $props();
 
   type Tab = "sections" | "library";
   const TABS: { id: Tab; label: string }[] = [
@@ -26,6 +32,41 @@
   ];
 
   const uid = $props.id();
+  const appState = getAppState();
+
+  // The Library tab lists the saved sections of the build's brand that this person can see: their own and the
+  // ones shared with the brand. It loads each time the tab opens, so a section saved a moment ago is there.
+  let saved = $state.raw<SavedSectionListItem[]>([]);
+  let savedState = $state<"loading" | "ready" | "error">("loading");
+  let adding = $state<string | null>(null);
+  let savedToken = 0;
+
+  async function loadSaved() {
+    const token = ++savedToken;
+    savedState = "loading";
+    try {
+      const query = getSavedSections({ brand: appState.brand, sort: "updated" });
+      await query.refresh();
+      const rows = await query;
+      if (token !== savedToken) return;
+      saved = rows;
+      savedState = "ready";
+    } catch (error) {
+      if (token !== savedToken) return;
+      console.error("Failed to load saved sections:", error);
+      savedState = "error";
+    }
+  }
+
+  async function pickSaved(id: string) {
+    if (adding || !onpicksaved) return;
+    adding = id;
+    try {
+      await onpicksaved(id);
+    } finally {
+      adding = null;
+    }
+  }
 
   let rootRef = $state<HTMLElement>();
   let tab = $state<Tab>("sections");
@@ -44,6 +85,10 @@
     const age = (Date.now() - new Date(addedOn).getTime()) / 86_400_000;
     return age >= 0 && age < NEW_DAYS;
   }
+
+  $effect(() => {
+    if (tab === "library") void loadSaved();
+  });
 
   onMount(() => {
     if (autofocus) rootRef?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
@@ -127,11 +172,49 @@
           </ul>
       </div>
     {:else}
-      <!-- Saved sections and templates are not built yet. This is where they will list. -->
       <div role="tabpanel" id="{uid}-panel-library" aria-labelledby="{uid}-tab-library">
-        <p class="app-section-browser__none" role="status">
-          Saved sections and templates will show up here.
-        </p>
+        <h3 class="app-section-browser__group">Saved sections</h3>
+
+        {#if savedState === "loading"}
+          <p class="app-section-browser__none" role="status">Loading saved sections…</p>
+        {:else if savedState === "error"}
+          <p class="app-section-browser__none" role="alert">
+            Couldn't load saved sections.
+            <button type="button" class="app-section-browser__retry" onclick={loadSaved}>Try again</button>
+          </p>
+        {:else if saved.length === 0}
+          <p class="app-section-browser__none" role="status">
+            No saved sections for this brand yet. Save a section from its menu and it will show up here.
+          </p>
+        {:else}
+          <ul class="app-section-browser__grid">
+            {#each saved as item (item.id)}
+              <li>
+                <button
+                  type="button"
+                  class="app-section-browser__card"
+                  disabled={adding !== null}
+                  onclick={() => pickSaved(item.id)}
+                >
+                  <span class="app-section-browser__thumb" aria-hidden="true">
+                    {#if item.thumbnail_url}
+                      <img class="app-section-browser__saved-thumb" src={item.thumbnail_url} alt="" loading="lazy" />
+                    {:else}
+                      {@const Fallback = DefaultThumb}
+                      <Fallback />
+                    {/if}
+                  </span>
+                  <span class="app-section-browser__name">
+                    <span>{item.name}</span>
+                  </span>
+                  <span class="app-section-browser__desc">
+                    {sectionTypeLabel(item.section_type)}{item.author ? ` · ${item.author}` : ""}
+                  </span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </div>
     {/if}
   </div>
@@ -227,6 +310,25 @@
     padding: 1rem;
     font-size: .875rem;
     color: var(--app-section-browser-muted-color);
+  }
+
+  .app-section-browser__saved-thumb {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    object-position: top;
+    border-radius: .25rem;
+  }
+
+  .app-section-browser__retry {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--app-section-browser-accent-color);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
 
   .app-section-browser__grid {

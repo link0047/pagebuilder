@@ -6,7 +6,7 @@
   import PageStructure from "#lib/components/app/PageStructure.svelte";
   import SectionPicker from "#lib/components/app/SectionPicker.svelte";
   import type { InsertOption, SectionInfo } from "#lib/components/app/section-types.ts";
-  import { addSection as insertSection } from "#lib/components/app/add-section.ts";
+  import { addSection as insertSection, addSavedSection } from "#lib/components/app/add-section.ts";
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
   import { sectionConfigs } from "#lib/components/app/component-registry.ts";
   import ScrollableArea from "#lib/components/wcag-ui/ScrollableArea.svelte";
@@ -73,6 +73,10 @@
     if (insertSection(appState, name, index)) picker.open = false;
   }
 
+  async function addSaved(id: string, index: number) {
+    if (await addSavedSection(appState, id, index)) picker.open = false;
+  }
+
   // Leaving the editor tab does not close the build. The app layout keeps the build, its unsaved edits, the
   // auto-save and the lock heartbeat alive, so the Editor tab brings you back to it. Only the Exit button
   // (handleExit in the app layout) clears it and releases the lock.
@@ -88,7 +92,7 @@
 </svelte:head>
 
 {#if picker.open && !appState.isReadOnly}
-  <SectionPicker {sections} {insertOptions} bind:insertIndex onpick={addSection} onclose={closePicker} />
+  <SectionPicker {sections} {insertOptions} bind:insertIndex onpick={addSection} onpicksaved={addSaved} onclose={closePicker} />
 {:else}
   <AppSidebarHeader title="Page structure">
     {#snippet action()}
