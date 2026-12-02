@@ -27,7 +27,6 @@ const idOnly = v.object({ id: uuidSchema });
 export const getSavedSectionSchema = idOnly;
 export const duplicateSavedSectionSchema = idOnly;
 export const deleteSavedSectionSchema = idOnly;
-export const getSavedSectionVersionsSchema = idOnly;
 
 export const createSavedSectionSchema = v.object({
   name: nameSchema,
@@ -69,15 +68,10 @@ export const setSavedSectionSharingSchema = v.object({
   visibility: visibilitySchema
 });
 
-export const saveSectionDraftSchema = v.object({
+export const updateSavedSectionSchema = v.object({
   id: uuidSchema,
   baseRevision: revisionSchema,
-  content: contentSchema
-});
-
-export const publishSavedSectionSchema = v.object({
-  id: uuidSchema,
-  baseRevision: revisionSchema,
+  content: contentSchema,
   thumbnailUrl: v.optional(thumbnailUrlSchema)
 });
 

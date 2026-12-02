@@ -5,19 +5,22 @@
   import MenuItem from "#lib/components/wcag-ui/MenuItem.svelte";
   import Separator from "#lib/components/wcag-ui/Separator.svelte";
   import Tooltip from "#lib/components/wcag-ui/Tooltip.svelte";
+  import { getAppState } from "./app-state.svelte.ts";
   import type { Build, BuildAction } from "./build.types";
 
   type Props = {
     build: Build;
     lockedByOther: boolean;
-    /** Only admins can save a build as a template. For everyone else that item is dimmed and says "Admins". */
+    /** No longer used: Save as template follows the manageTemplates capability. Callers can stop passing it. */
     isAdmin?: boolean;
     /** `row` sits in a table cell. `overlay` floats over a card's thumbnail. */
     appearance?: "row" | "overlay";
     onaction?: (action: BuildAction, build: Build) => void;
   };
 
-  let { build, lockedByOther, isAdmin = false, appearance = "row", onaction }: Props = $props();
+  let { build, lockedByOther, appearance = "row", onaction }: Props = $props();
+
+  const appState = getAppState();
 
   const overlay = $derived(appearance === "overlay");
   // A deleted build can only be brought back. Editing, duplicating or deleting it again makes no sense.
@@ -83,9 +86,9 @@
       <MenuItem onclick={() => onaction?.("duplicate", build)}>Duplicate</MenuItem>
       <MenuItem onclick={() => onaction?.("settings", build)}>Build settings</MenuItem>
       <MenuItem onclick={() => onaction?.("share", build)}>Share…</MenuItem>
-      <MenuItem shortcut="Admins" disabled={!isAdmin} onclick={() => onaction?.("save-as-template", build)}>
-        Save as template…
-      </MenuItem>
+      {#if appState.can("manageTemplates")}
+        <MenuItem onclick={() => onaction?.("save-as-template", build)}>Save as template…</MenuItem>
+      {/if}
 
       <Separator gap="0.25rem" color="var(--app-build-border, #e3e5e8)" />
 

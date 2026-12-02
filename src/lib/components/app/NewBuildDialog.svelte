@@ -22,11 +22,15 @@
     open: boolean;
     /** From `createDisclosure()`: the element(s) that open this dialog, and where focus returns. */
     disclosure?: DialogProps["disclosure"];
+    /** Opens with this template chosen, such as from the Library. Blank when omitted. */
+    initialTemplateId?: string | null;
+    /** The brand to start with when `initialTemplateId` is set, because templates are listed per brand. */
+    initialBrand?: BrandId;
     /** Called once the build exists, before the editor opens. Use it to refresh a list. */
     oncreated?: (id: string) => void;
   };
 
-  let { open = $bindable(false), disclosure, oncreated }: Props = $props();
+  let { open = $bindable(false), disclosure, initialTemplateId = null, initialBrand, oncreated }: Props = $props();
 
   const uid = $props.id();
   const formId = `${uid}-form`;
@@ -95,9 +99,9 @@
       // Starts with today's date when the person asked for that in Preferences. They type the rest.
       name = appState.preferences?.datePrefixBuildNames === false ? "" : `${buildNameDatePrefix()} `;
       goesLive = "";
-      brand = appState.brand;
+      brand = initialTemplateId && initialBrand ? initialBrand : appState.brand;
       pageType = "homepage";
-      selection = { kind: "blank" };
+      selection = initialTemplateId ? { kind: "template", id: initialTemplateId } : { kind: "blank" };
       nameError = "";
       createError = "";
       source = "templates";

@@ -407,6 +407,32 @@ export const hero = defineComponent({
             ]
           }
         ]
+      },
+      {
+        title: "Appearance",
+        icon: "styling",
+        collapsed: true,
+        controls: [
+          {
+            // The banner's corners, image or video. Squared is how every hero saved before this looks.
+            type: "layout-picker",
+            label: "Shape",
+            property: "props.shape",
+            defaultValue: "squared",
+            options: [
+              { value: "squared", text: "Squared" },
+              { value: "rounded", text: "Rounded" },
+              { value: "curved", text: "Curved" },
+            ]
+          },
+          {
+            // The text's own cell in the split and stacked layouts. Overlay has no cell, so it ignores this.
+            type: "colorpicker",
+            label: "Background color",
+            property: "props.backgroundColor",
+            description: "Behind the text when it sits beside or below the image. Not used when the text is over the image."
+          }
+        ]
       }
     ]
   },

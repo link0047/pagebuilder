@@ -11,6 +11,7 @@
   import { createSettingsSaver } from "#lib/components/app/settings-saver.svelte.ts";
   import UserDetailsDialog from "#lib/components/app/UserDetailsDialog.svelte";
   import UserRowMenu from "#lib/components/app/UserRowMenu.svelte";
+  import UserRowsSkeleton from "#lib/components/app/UserRowsSkeleton.svelte";
   import Disclosure from "#lib/components/app/Disclosure.svelte";
   import Avatar from "#lib/components/wcag-ui/Avatar.svelte";
   import Button from "#lib/components/wcag-ui/Button.svelte";
@@ -226,9 +227,10 @@
         <p class="app-users-page__error" role="alert">
           {loadError} <Button variant="link" onclick={load}>Try again</Button>
         </p>
-      {:else if !loaded}
-        <p class="app-users-page__hint" role="status">Loading users…</p>
       {:else}
+        <!-- Everything below is on screen at once. Only the rows wait for the database. -->
+        <span class="app-users-page__sr" role="status">{loaded ? "" : "Loading users…"}</span>
+
         {#each pending as user (user.id)}
           <section class="app-users-page__pending" aria-label="Access request from {user.name || user.email}">
             <p class="app-users-page__pending-text">
@@ -294,7 +296,7 @@
         </div>
 
         <div class="app-users-page__table-wrap">
-          <table class="app-users-page__table">
+          <table class="app-users-page__table" aria-busy={!loaded}>
             <thead>
               <tr>
                 <th scope="col">Person</th>
@@ -306,6 +308,9 @@
               </tr>
             </thead>
             <tbody>
+              {#if !loaded}
+                <UserRowsSkeleton />
+              {:else}
               {#each people as user (user.id)}
                 {@const status = saver.statusFor(user.id)}
                 <tr class:app-users-page__removed={user.status === "denied"}>
@@ -381,6 +386,7 @@
                   <td colspan="6" class="app-users-page__empty">No one matches.</td>
                 </tr>
               {/each}
+              {/if}
             </tbody>
           </table>
         </div>

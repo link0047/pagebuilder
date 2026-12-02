@@ -24,10 +24,12 @@
     canSave?: boolean;
     /** Someone else is editing, so saving and auto-save don't apply. */
     viewOnly?: boolean;
+    /** Leads and admins. For everyone else Save as template isn't in the menu. */
+    canSaveAsTemplate?: boolean;
     onaction: (action: BuildMenuAction) => void;
   };
 
-  let { autoSave, canSave = true, viewOnly = false, onaction }: Props = $props();
+  let { autoSave, canSave = true, viewOnly = false, canSaveAsTemplate = false, onaction }: Props = $props();
 
   let triggerRef = $state<HTMLButtonElement | null>(null);
 
@@ -66,7 +68,9 @@
     <div class="app-build-menu__separator" role="separator"></div>
 
     <MenuItem onclick={() => onaction("duplicate")}>Duplicate build</MenuItem>
-    <MenuItem shortcut="Admins" onclick={() => onaction("save-as-template")}>Save as template…</MenuItem>
+    {#if canSaveAsTemplate}
+      <MenuItem onclick={() => onaction("save-as-template")}>Save as template…</MenuItem>
+    {/if}
     <MenuItem onclick={() => onaction("copy-link")}>Copy link to build</MenuItem>
     <MenuItem onclick={() => onaction("download-html")}>Download HTML</MenuItem>
 

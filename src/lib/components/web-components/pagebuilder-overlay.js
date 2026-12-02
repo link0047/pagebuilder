@@ -6,10 +6,31 @@ const FREEFORM_SELECTOR = ".spn-ui-freeform, .spn-ui-cta-link--free";
 /** Pixels the pointer must travel before pressing the name tag becomes a drag. */
 const DRAG_THRESHOLD = 3;
 
+/**
+ * While an item is dragged the page moves it directly, every frame. The editor is told about the move this
+ * often, in milliseconds, and once more when the pointer is released. Each message makes the editor copy the
+ * whole page and send it back, which is too heavy to do sixty times a second on a slower laptop.
+ */
+const MOVE_MESSAGE_INTERVAL = 120;
+
+const DEVICE_SUFFIX = { mobile: "m", tablet: "t", desktop: "d" };
+
 const clamp = (/** @type {number} */ value) => Math.min(100, Math.max(0, value));
 const round = (/** @type {number} */ value) => Math.round(value * 10) / 10;
 
+/**
+ * The outline over the page. The preview makes two: one with variant="hover" and one without.
+ *
+ *  - The selection box (no variant) outlines the selected component and carries its name tag, which drags a
+ *    free-form item, and the action bar of a selected section.
+ *  - The hover box (variant="hover") outlines the component under the pointer, whatever its depth and
+ *    whether or not something else is selected. It carries the plus buttons for adding a section. It steps
+ *    aside when the pointer is over the selected component itself, and while a free-form item is dragged.
+ */
 class PageBuilderOverlay extends HTMLElement {
+  /** A free-form item is being dragged by the selection box. The hover box hides meanwhile. */
+  static #dragging = false;
+
   static #template = document.createElement("template");
   static {
     this.#template.innerHTML = `
@@ -192,6 +213,12 @@ class PageBuilderOverlay extends HTMLElement {
         :host([mode="selected"]) :is(.overlay__label, .overlay__border) {
           --overlay-color: #005bd3;
         }
+
+        /* The hover box can sit over, inside or around the selected one, so its line is thinner and lighter */
+        :host([variant="hover"]) {
+          --overlay-border-width: 1.5px;
+          --overlay-color: #3b97f9;
+        }
       </style>
       <div class="overlay__border">
         <div class="overlay__label">
@@ -248,6 +275,23 @@ class PageBuilderOverlay extends HTMLElement {
   /** @type {{ x: number | null, y: number | null, start: boolean } | null} */
   #pendingMove = null;
   #frame = 0;
+  #lastMessageAt = 0;
+
+  /** This is the hover box, not the selection box. */
+  get #isHover() {
+    return this.getAttribute("variant") === "hover";
+  }
+
+  /**
+   * The path this box outlines, or null for no box. The hover box never outlines what the selection box
+   * already does. While Add section is open from one of its plus buttons it stays on its section.
+   */
+  #shownPath() {
+    if (!this.#isHover) return this.#selectedPath;
+    if (this.#lockedPath) return this.#lockedPath;
+    if (PageBuilderOverlay.#dragging) return null;
+    return this.#hoveredPath !== this.#selectedPath ? this.#hoveredPath : null;
+  }
 
   constructor() {
     super();
@@ -269,6 +313,18 @@ class PageBuilderOverlay extends HTMLElement {
     // The editor's Add section popover is anchored to a spot in this frame, so it closes when the page moves.
     window.addEventListener("scroll", () => window.parent.postMessage({ type: "preview-scroll" }, window.location.origin), { signal, passive: true });
     window.addEventListener("resize", this.#reposition, { signal, passive: true });
+
+    if (this.#isHover) {
+      // The selection box is dragging an item: this box hides until it is dropped
+      document.addEventListener("pagebuilder-overlay-drag", this.#reposition, { signal });
+      // The pointer left the page. The hover box has no other way to know: the editor only sends a hover when
+      // the pointer lands on something. Add section keeps its section until it closes.
+      document.documentElement.addEventListener("pointerleave", () => {
+        if (this.#lockedPath !== null) return;
+        this.#hoveredPath = null;
+        this.#update();
+      }, { signal });
+    }
 
     // Add section and the section actions. Each press stays inside the overlay: it is not a click on the page.
     const root = /** @type {ShadowRoot} */ (this.shadowRoot);
@@ -332,21 +388,22 @@ class PageBuilderOverlay extends HTMLElement {
     }
 
     // Add section opened or closed in the editor. While it is open the section and the pressed plus stay as they are.
-    if (event.data?.type === "preview-adding") {
+    // Only the hover box has the plus buttons.
+    if (event.data?.type === "preview-adding" && this.#isHover) {
       const edge = event.data.edge;
       if (edge === "top" || edge === "bottom") {
-        this.#lockedPath = this.#selectedPath ?? this.#hoveredPath;
+        this.#lockedPath = this.#shownPath();
         this.setAttribute("adding", edge === "top" ? "above" : "below");
       } else {
         // Closed: the section stays shown until the pointer moves on, so focus has a button to return to
-        if (!this.#selectedPath) this.#hoveredPath = this.#lockedPath;
+        if (this.#lockedPath) this.#hoveredPath = this.#lockedPath;
         this.#lockedPath = null;
         this.removeAttribute("adding");
       }
       this.#update();
     }
 
-    if (event.data?.type === "preview-focus-add") {
+    if (event.data?.type === "preview-focus-add" && this.#isHover) {
       this.#focusAdd();
     }
 
@@ -358,7 +415,7 @@ class PageBuilderOverlay extends HTMLElement {
 
   /** A section is a direct child of the page: its path is one number, "2". */
   #sectionIndex() {
-    const path = this.#lockedPath ?? this.#selectedPath ?? this.#hoveredPath;
+    const path = this.#shownPath();
     return path !== null && /^\d+$/.test(path) ? Number(path) : null;
   }
 
@@ -414,7 +471,7 @@ class PageBuilderOverlay extends HTMLElement {
     if (event.button !== 0 || !event.isPrimary || this.#drag) return;
     if (!this.hasAttribute("draggable-label")) return;
 
-    const path = this.#selectedPath ?? this.#hoveredPath;
+    const path = this.#shownPath();
     const free = this.#targets(path)?.free;
     const container = /** @type {HTMLElement | null} */ (free?.offsetParent ?? null);
     if (!path || !free || !container) return;
@@ -436,6 +493,8 @@ class PageBuilderOverlay extends HTMLElement {
     this.#drag = {
       pointerId: event.pointerId,
       path,
+      free,
+      suffix: DEVICE_SUFFIX[this.#device()],
       startX: event.clientX,
       startY: event.clientY,
       // Where the item is now. An axis with no free space (it fills the container) can't move.
@@ -458,6 +517,8 @@ class PageBuilderOverlay extends HTMLElement {
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       drag.started = true;
       this.setAttribute("dragging", "");
+      PageBuilderOverlay.#dragging = true;
+      document.dispatchEvent(new Event("pagebuilder-overlay-drag"));
       // The first move selects the item and opens its properties
       this.#send({ x: drag.x, y: drag.y, start: true });
     }
@@ -473,13 +534,15 @@ class PageBuilderOverlay extends HTMLElement {
     const drag = this.#drag;
     if (!drag || event.pointerId !== drag.pointerId) return;
     if (this.#frame) cancelAnimationFrame(this.#frame);
-    this.#flush();
+    this.#flush(true);
     this.#drag = null;
     this.removeAttribute("dragging");
+    PageBuilderOverlay.#dragging = false;
+    document.dispatchEvent(new Event("pagebuilder-overlay-drag"));
     if (this.#label?.hasPointerCapture(event.pointerId)) this.#label.releasePointerCapture(event.pointerId);
   };
 
-  /** One message per frame while moving. The first move of a drag goes straight away. */
+  /** Once a frame while moving, the item follows the pointer. The first move of a drag goes straight away. */
   #send(/** @type {{ x: number | null, y: number | null, start: boolean }} */ move) {
     this.#pendingMove = move;
     if (move.start) {
@@ -489,16 +552,40 @@ class PageBuilderOverlay extends HTMLElement {
     }
   }
 
-  #flush() {
+  /**
+   * Runs once a frame while moving. The item and this box follow the pointer here, straight away. The editor
+   * hears about it at most every MOVE_MESSAGE_INTERVAL, and always at the start and the end.
+   */
+  #flush(final = false) {
     this.#frame = 0;
     const move = this.#pendingMove;
     const drag = this.#drag;
-    this.#pendingMove = null;
     if (!move || !drag) return;
+
+    this.#moveItem(drag, move);
+
+    const now = performance.now();
+    if (!final && !move.start && now - this.#lastMessageAt < MOVE_MESSAGE_INTERVAL) return;
+    this.#lastMessageAt = now;
+    this.#pendingMove = null;
     window.parent.postMessage(
       { type: "preview-move", path: drag.path, device: this.#device(), ...move },
       window.location.origin
     );
+  }
+
+  /**
+   * Moves the dragged item by setting the variables its position is read from. Only that one element changes,
+   * so there is no render of the page. The editor's copy of the page catches up from the messages.
+   * A CTA link keeps its own variable names; everything else shares the free-form ones.
+   */
+  #moveItem(drag, /** @type {{ x: number | null, y: number | null }} */ move) {
+    const [x, y] = drag.free.classList.contains("spn-ui-cta-link--free")
+      ? ["--spn-ui-cta-link-fx-", "--spn-ui-cta-link-fy-"]
+      : ["--spn-ui-freeform-x-", "--spn-ui-freeform-y-"];
+    if (move.x !== null) drag.free.style.setProperty(`${x}${drag.suffix}`, `${move.x}%`);
+    if (move.y !== null) drag.free.style.setProperty(`${y}${drag.suffix}`, `${move.y}%`);
+    this.#update();
   }
 
   #update() {
@@ -507,9 +594,8 @@ class PageBuilderOverlay extends HTMLElement {
       return;
     }
 
-    // selection takes priority over hover
-    const activePath = this.#lockedPath ?? this.#selectedPath ?? this.#hoveredPath;
-    const mode = this.#selectedPath === activePath ? "selected" : "hover";
+    const activePath = this.#shownPath();
+    const mode = this.#isHover ? "hover" : "selected";
 
     if (!activePath) {
       this.removeAttribute("active");
@@ -547,8 +633,9 @@ class PageBuilderOverlay extends HTMLElement {
     const section = /^\d+$/.test(activePath);
     const editable = !this.hasAttribute("readonly");
     const hidden = /** @type {HTMLElement} */ (el).hasAttribute("data-component-hidden");
-    // The plus buttons are for hovering. Once a section is selected they give way to its action bar.
-    this.toggleAttribute("show-add", section && editable && (mode === "hover" || this.hasAttribute("adding")));
+    // The plus buttons are on the hover box, so a hovered section has them whether or not another is selected.
+    // The selected section has its action bar instead.
+    this.toggleAttribute("show-add", section && editable && mode === "hover");
     this.toggleAttribute("show-actions", section && editable && mode === "selected");
     this.toggleAttribute("element-hidden", hidden);
 

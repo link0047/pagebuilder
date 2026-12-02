@@ -31,8 +31,9 @@ export const BLANK_TEMPLATE = {
   content: {},
 } as const;
 
-// Stamped on a section node inside builds.content when it is inserted from the library.
-export type SavedSectionRef = { id: string; version: number };
+// Stamped on a section node inside builds.content when it is inserted from the library. It only records
+// where the copy came from, for "Used in N builds". The copy never changes when the saved section does.
+export type SavedSectionRef = { id: string };
 
 export type Cursor = { created_at: string; id: string };
 
@@ -97,7 +98,6 @@ export type SavedSectionListItem = {
   brand: BrandId;
   visibility: SavedSectionVisibility;
   thumbnail_url: string | null;
-  current_version: number;
   updated_at: string;
   author: string | null;
   used_in_builds: number;
@@ -107,21 +107,13 @@ export type SavedSectionUsage = {
   build_id: string;
   build_name: string;
   build_status: BuildStatus;
-  source_version: number;
-  update_available: boolean;
 };
 
+// A saved section is a snapshot. Inserting it copies its content, and from then on the build's copy
+// and the saved section go their own ways.
 export type SavedSectionDetail = Omit<SavedSectionListItem, "used_in_builds"> & {
   content: any;
-  draft_content: any | null; // only returned to the owner and admins
-  has_draft: boolean;
   revision: number;
   created_by: string | null;
   usages: SavedSectionUsage[];
-};
-
-export type SavedSectionVersion = {
-  version: number;
-  published_at: string;
-  published_by_name: string | null;
 };

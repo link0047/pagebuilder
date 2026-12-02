@@ -99,8 +99,50 @@ export const collectionBlockProductCard = defineComponent({
         ]
       },
       {
-        title: "Promo Badge",
+        title: "Appearance",
         icon: "styling",
+        collapsed: true,
+        controls: [
+          {
+            type: "segmentedbutton",
+            label: "Variant",
+            property: "props.variant",
+            defaultValue: "outlined",
+            options: [
+              { value: "outlined", text: "Outlined" },
+              { value: "filled", text: "Filled" },
+              { value: "elevated", text: "Elevated" },
+            ]
+          },
+          {
+            type: "segmentedbutton",
+            label: "Elevation",
+            property: "props.elevation",
+            showWhen: { property: "props.variant", in: ["elevated"], default: "outlined" },
+            defaultValue: "1",
+            aliases: { "0": "1", "2": "1", "4": "3" },
+            options: [
+              { value: "1", text: "Low" },
+              { value: "3", text: "Medium" },
+              { value: "5", text: "High" },
+            ]
+          },
+          {
+            type: "layout-picker",
+            label: "Shape",
+            property: "props.shape",
+            defaultValue: "rounded",
+            options: [
+              { value: "squared", text: "Squared" },
+              { value: "rounded", text: "Rounded" },
+              { value: "curved", text: "Curved" },
+            ]
+          }
+        ]
+      },
+      {
+        title: "Promo Badge",
+        icon: "badge",
         collapsed: true,
         controls: [
           {

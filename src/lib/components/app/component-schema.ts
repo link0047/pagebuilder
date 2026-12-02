@@ -72,6 +72,13 @@ export const sectionSchemas: SectionSchemaMap = {
             defaultValue: "#FFFFFF"
           }
         ]
+      },
+      {
+        // Not a setting: it changes the cards and buttons already on the page, in one undo step
+        title: "Corners",
+        icon: "styling",
+        collapsed: true,
+        controls: [{ type: "apply-shapes" }]
       }
     ]
   },

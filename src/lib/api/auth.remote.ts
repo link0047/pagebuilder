@@ -2,7 +2,7 @@ import { redirect } from "@sveltejs/kit";
 import { APIError } from "better-auth";
 import { form, getRequestEvent, query } from "$app/server";
 import { auth } from "#lib/server/auth.ts";
-import { sql } from "#lib/server/database/index.js";
+import { sql } from "#lib/server/database/index.ts";
 import { signupSchema, loginSchema, resetPasswordSchema, forgotPasswordSchema } from "#lib/schema/auth.ts";
 
 export const signup = form(signupSchema, async ({ team, brands, ...user }) => {

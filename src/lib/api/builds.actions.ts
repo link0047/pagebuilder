@@ -1,9 +1,9 @@
 import { goto } from "$app/navigation";
 import type { RemoteQuery } from "$app/server";
-import { deleteBuild, duplicateBuild, getBuild, setBuildArchived } from "#lib/api/builds.remote.ts";
-import { acquireLock, releaseLock } from "#lib/api/build-locks.remote.ts";
+import { deleteBuild, duplicateBuild, getBuild, setBuildArchived } from "#lib/api/builds.remote.js";
+import { acquireLock, releaseLock } from "#lib/api/build-locks.remote.js";
 import { getAppState } from "#lib/components/app/app-state.svelte.ts";
-import type { BuildListItem } from "#lib/types/builds.types.ts";
+import type { BuildListItem } from "#lib/types/builds.types.js";
 
 // The list queries return BuildListItem rows (no content), so that is the type used here.
 
@@ -72,6 +72,12 @@ export type OpenBuildOptions = {
   viewOnly?: boolean;
 };
 
+// The page this was called from, so Exit editing can go back to it (the Builds list keeps its filters in the address).
+function rememberOrigin(appState: ReturnType<typeof getAppState>) {
+  if (typeof location === "undefined") return;
+  appState.setReturnTo(location.pathname + location.search);
+}
+
 // Opens an existing, persisted build into the editor:
 // acquire the lock (unless viewing), fetch full content, load into app state, navigate.
 // Never throws. Callers branch on `ok`.
@@ -81,6 +87,7 @@ export async function openBuildAction(
   options: OpenBuildOptions = {},
 ): Promise<OpenBuildResult> {
   const viewOnly = options.viewOnly ?? false;
+  rememberOrigin(appState);
 
   // Already open the way it was asked for: go back to it as it is. Loading it again would replace
   // unsaved edits with the saved copy.

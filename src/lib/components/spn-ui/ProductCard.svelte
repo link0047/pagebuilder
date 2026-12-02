@@ -24,7 +24,30 @@
     customColor?: CustomColor;
   }
 
+  type Variant = "outlined" | "filled" | "elevated";
+  type Shape = "squared" | "rounded" | "curved";
+
+  /** Card corners and the corners of its image, which sits inside the padding. "rounded" is the look before shapes. */
+  const SHAPE_RADIUS: Record<Shape, { card: string; media: string }> = {
+    squared: { card: ".25rem", media: ".125rem" },
+    rounded: { card: ".5rem", media: ".25rem" },
+    curved: { card: "1rem", media: ".5rem" },
+  };
+
+  /** Shadow for each elevation level, used by the elevated variant. */
+  const SHADOWS: Record<string, string> = {
+    "1": "0 1px 2px rgb(0 0 0 / .12), 0 1px 3px rgb(0 0 0 / .1)",
+    "2": "0 2px 4px rgb(0 0 0 / .12), 0 2px 6px rgb(0 0 0 / .1)",
+    "3": "0 4px 8px rgb(0 0 0 / .12), 0 3px 10px rgb(0 0 0 / .1)",
+    "4": "0 6px 12px rgb(0 0 0 / .14), 0 4px 16px rgb(0 0 0 / .1)",
+    "5": "0 10px 20px rgb(0 0 0 / .16), 0 6px 24px rgb(0 0 0 / .1)",
+  };
+
   export type Props = HTMLAttributes<HTMLDivElement> & {
+    variant?: Variant;
+    shape?: Shape;
+    /** "1" to "5". Only the elevated variant has a shadow. */
+    elevation?: string;
     href?: string;
     src?: { desktop?: string; tablet?: string; mobile?: string };
     name: string;
@@ -34,6 +57,9 @@
   }
 
   let {
+    variant = "outlined",
+    shape = "rounded",
+    elevation = "1",
     href = "",
     src = { desktop: "", tablet: "", mobile: "" },
     name,
@@ -52,6 +78,10 @@
   });
 
   let tag = $derived(href ? "a" : "div");
+
+  // A value the editor doesn't offer falls back to the look before these options
+  const radius = $derived(SHAPE_RADIUS[shape] ?? SHAPE_RADIUS.rounded);
+  const shadow = $derived(variant === "elevated" ? (SHADOWS[elevation] ?? SHADOWS["1"]) : undefined);
 
   // A price is a number, or nothing. An empty field is nothing: Number("") is 0, which would read as a real price.
   function toPrice(value: unknown): number | null {
@@ -88,7 +118,13 @@
   });
 </script>
 
-<div {...restProps} class={["spn-ui-product-card", className]}>
+<div
+  {...restProps}
+  class={["spn-ui-product-card", variant === "filled" && "spn-ui-product-card--filled", variant === "elevated" && "spn-ui-product-card--elevated", className]}
+  style:--spn-ui-product-card-radius={radius.card}
+  style:--spn-ui-product-card-media-radius={radius.media}
+  style:--spn-ui-product-card-shadow={shadow}
+>
   <svelte:element
     this={tag}
     class="spn-ui-product-card__content"
@@ -158,9 +194,25 @@
     background-color: #fff;
     padding-block: .5rem;
     padding-inline: .5rem;
-    border-radius: .5rem;
+    border-radius: var(--spn-ui-product-card-radius, .5rem);
     border: 1px solid #eeeeec;
     transition: border-color .15s ease;
+  }
+
+  /* Filled and elevated have no outline, so the card sits on its fill or its shadow */
+  .spn-ui-product-card--filled {
+    background-color: #f5f5f4;
+  }
+
+  .spn-ui-product-card--filled,
+  .spn-ui-product-card--elevated,
+  .spn-ui-product-card--filled:hover,
+  .spn-ui-product-card--elevated:hover {
+    border-color: transparent;
+  }
+
+  .spn-ui-product-card--elevated {
+    box-shadow: var(--spn-ui-product-card-shadow);
   }
 
   .spn-ui-product-card:hover {
@@ -214,7 +266,7 @@
 
   .spn-ui-product-card__media {
     overflow: hidden;
-    border-radius: .25rem;
+    border-radius: var(--spn-ui-product-card-media-radius, .25rem);
     width: 100%;
     aspect-ratio: 1 / 1;
   }

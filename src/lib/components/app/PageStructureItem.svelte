@@ -8,11 +8,17 @@
     /** Sprite id of an icon shown before the label. */
     icon?: string;
     onclick: () => void;
-    canMoveUp?: boolean;
-    canMoveDown?: boolean;
-    onMoveUp?: (event: MouseEvent) => void;
-    onMoveDown?: (event: MouseEvent) => void;
+    /**
+     * Shows a grip over the icon that a mouse drags the row by (the list's `draggable` finds it by its data attribute).
+     * The keyboard moves a focused row with Alt + the up and down arrow keys, which that attachment handles.
+     */
+    draggable?: boolean;
     onDelete?: () => void;
+    /**
+     * A "More actions" button after the other buttons, with this menu on it. It gets the button to anchor to.
+     * It takes the place of the delete button.
+     */
+    menu?: Snippet<[HTMLElement]>;
     actions?: Snippet;
   };
 
@@ -20,13 +26,13 @@
     label,
     icon,
     onclick,
-    canMoveUp = false,
-    canMoveDown = false,
-    onMoveUp,
-    onMoveDown,
+    draggable = false,
     onDelete,
+    menu,
     actions,
   }: Props = $props();
+
+  let menuButton = $state<HTMLButtonElement | null>(null);
 
   // The tree handles Enter and Space on its rows (to open or select them) and cancels the key, which stops
   // the browser from clicking the button inside the row. Keep those two keys here so the buttons work.
@@ -37,7 +43,25 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<span class="app-page-structure-item" onkeydown={keepActivationKeys} onkeyup={keepActivationKeys}>
+<span
+  class={["app-page-structure-item", draggable && "app-page-structure-item--draggable"]}
+  onkeydown={keepActivationKeys}
+  onkeyup={keepActivationKeys}
+>
+  {#if draggable}
+    <!-- Pointer only, and not focusable: the keyboard moves a row with Alt + the arrow keys. Over the icon, not inside the label button. -->
+    <span class="app-page-structure-item__grip" data-page-structure-drag-handle aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+        <circle cx="9" cy="6" r="1.5" fill="currentColor" />
+        <circle cx="15" cy="6" r="1.5" fill="currentColor" />
+        <circle cx="9" cy="12" r="1.5" fill="currentColor" />
+        <circle cx="15" cy="12" r="1.5" fill="currentColor" />
+        <circle cx="9" cy="18" r="1.5" fill="currentColor" />
+        <circle cx="15" cy="18" r="1.5" fill="currentColor" />
+      </svg>
+    </span>
+  {/if}
+
   <button
     class="app-page-structure-item__label"
     type="button"
@@ -47,43 +71,32 @@
       <span class="app-page-structure-item__icon" aria-hidden="true">
         <Icon size="1rem"><use href="#{icon}" /></Icon>
       </span>
+    {:else if draggable}
+      <span class="app-page-structure-item__icon" aria-hidden="true"></span>
     {/if}
     {label}
   </button>
-
-  {#if canMoveUp && onMoveUp}
-    <Button
-      onclick={onMoveUp}
-      variant="ghost"
-      size="sm"
-      shape="rounded-square"
-      aria-label="Move up"
-    >
-      <Icon size={16}>
-        <path d="M7.03 9.97H11.03V18.89L13.04 18.92V9.97H17.03L12.03 4.97Z" />
-      </Icon>
-    </Button>
-  {/if}
-
-  {#if canMoveDown && onMoveDown}
-    <Button
-      onclick={onMoveDown}
-      variant="ghost"
-      size="sm"
-      shape="rounded-square"
-      aria-label="Move down"
-    >
-      <Icon size={16}>
-        <path d="M7.03 13.92H11.03V5L13.04 4.97V13.92H17.03L12.03 18.92Z" />
-      </Icon>
-    </Button>
-  {/if}
 
   {#if actions}
     {@render actions()}
   {/if}
 
-  {#if onDelete}
+  {#if menu}
+    <Button
+      bind:ref={menuButton}
+      variant="ghost"
+      size="sm"
+      shape="rounded-square"
+      aria-label="More actions for {label}"
+    >
+      <Icon size={16}>
+        <use href="#dots-horizontal" />
+      </Icon>
+    </Button>
+    {#if menuButton}
+      {@render menu(menuButton)}
+    {/if}
+  {:else if onDelete}
     <Button
       onclick={onDelete}
       variant="ghost"
@@ -101,6 +114,7 @@
 <style>
   /* ── Base ── */
   .app-page-structure-item {
+    position: relative;
     display: flex;
     height: 100%;
     width: 100%;
@@ -112,9 +126,63 @@
   }
 
   /* ── Elements ── */
+  /* The grip button sits over the icon. It fades in, and the icon out, on hover or when anything in the row has focus. */
+  .app-page-structure-item__grip {
+    position: absolute;
+    /* Above the icon. The icon fades with opacity, which makes it a stacking context that paints over a
+       positioned element without a z-index, and it would take the mouse press. */
+    z-index: 1;
+    inset-inline-start: -.125rem;
+    top: 50%;
+    translate: 0 -50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 1.25rem;
+    block-size: 1.75rem;
+    color: var(--app-page-structure-item-grip-color, #5f6b7a);
+    cursor: grab;
+    touch-action: none;
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .app-page-structure-item--draggable .app-page-structure-item__icon {
+    transition: opacity 120ms ease;
+  }
+
+  .app-page-structure-item--draggable:hover .app-page-structure-item__grip,
+  .app-page-structure-item--draggable:focus-within .app-page-structure-item__grip {
+    opacity: 1;
+  }
+
+  .app-page-structure-item--draggable:hover .app-page-structure-item__icon,
+  .app-page-structure-item--draggable:focus-within .app-page-structure-item__icon {
+    opacity: 0;
+  }
+
+  /* No hover on a touch screen, so the grip replaces the icon there. */
+  @media (hover: none) {
+    .app-page-structure-item__grip {
+      opacity: 1;
+    }
+
+    .app-page-structure-item--draggable .app-page-structure-item__icon {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-page-structure-item__grip,
+    .app-page-structure-item--draggable .app-page-structure-item__icon {
+      transition: none;
+    }
+  }
+
   .app-page-structure-item__icon {
     display: inline-flex;
     flex-shrink: 0;
+    min-inline-size: 1rem;
     color: var(--app-page-structure-item-icon-color, #5f6b7a);
     --wcag-ui-icon-fill: currentColor;
   }

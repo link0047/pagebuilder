@@ -19,6 +19,7 @@ import { PREVIEW_WIDTHS, type PreviewMode } from "#lib/constants/breakpoints.ts"
 import { getComponentDefinition } from "./component-registry";
 import { migrateLegacyHeading } from "./legacy-headings";
 import { headingAfterBrandChange } from "./default-heading";
+import { nodesToChange, shapeCounts, type ShapeCounts, type ShapeKind } from "./shape-bulk";
 
 const APP_KEY = Symbol("pagetree");
 
@@ -74,6 +75,10 @@ class AppState {
   #pageTree = $state<RootNode>(structuredClone(EMPTY_TREE));
   #previewMode = $state<PreviewMode>("desktop");
   #inspect = $state(true);
+  // Counts requests to rename the selected section. The properties panel starts its rename field when it changes.
+  #renameRequest = $state(0);
+  // The page the open build was opened from, so leaving the editor can go back to it.
+  #returnTo: string | null = null;
   #previewPaneWidth = $state(0);
 
   #currentBuildId = $state<string | null>(null);
@@ -669,6 +674,25 @@ class AppState {
     return true;
   }
 
+  /** Moves a component to a new index among its siblings, as dragging it in the Page structure does. */
+  reorderComponent(path: TreePath, to: number): boolean {
+    if (this.isReadOnly || path.length === 0) return false;
+
+    const parent = this.getNodeAtPath(path.slice(0, -1));
+    const from = path[path.length - 1];
+    if (!parent?.children?.[from]) return false;
+
+    const target = Math.max(0, Math.min(parent.children.length - 1, to));
+    if (target === from) return false;
+
+    this.#mutate(() => {
+      const children = parent.children!;
+      const [moved] = children.splice(from, 1);
+      children.splice(target, 0, moved);
+    });
+    return true;
+  }
+
   moveComponent(path: TreePath, direction: "up" | "down"): boolean {
     if (this.isReadOnly || path.length === 0) return false;
 
@@ -702,6 +726,33 @@ class AppState {
     this.#selectedId = component.id;
     this.#isPropertiesPanelOpen = true;
     this.#selectedSection = null;
+  }
+
+  /**
+   * Remembers where the person came from when they opened a build (the Builds list with its filters, the Library).
+   * Only a path inside the app counts, and never the editor itself, so a bad value can't send anyone elsewhere.
+   */
+  setReturnTo(path: string | null): void {
+    const inside = !!path && path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/editor");
+    this.#returnTo = inside ? path : null;
+  }
+
+  /** The remembered page, once. Null when there is none, and the caller goes to the Builds list. */
+  takeReturnTo(): string | null {
+    const path = this.#returnTo;
+    this.#returnTo = null;
+    return path;
+  }
+
+  get renameRequest(): number {
+    return this.#renameRequest;
+  }
+
+  /** Selects the section and asks the properties panel to start renaming it, as the Page structure menu does. */
+  requestRename(path: number[]): void {
+    if (this.isReadOnly) return;
+    this.selectComponent(path);
+    this.#renameRequest += 1;
   }
 
   deselectComponent(): void {
@@ -776,6 +827,25 @@ class AppState {
       if (moveX) box.x = Math.min(100, Math.max(0, x as number));
       if (moveY) box.y = Math.min(100, Math.max(0, y as number));
     }, `${node.id}:freeform:${device}`);
+  }
+
+  /** How many cards or buttons are on the page, and how many would change to `shape`. Reads the page, so it stays current. */
+  shapeCounts(kind: ShapeKind, shape: string): ShapeCounts {
+    return shapeCounts(this.#pageTree, kind, shape);
+  }
+
+  /**
+   * Sets the shape of every card or every button on the page. Locked ones and ones that already have the shape
+   * are left alone. It is one undo step. Returns how many changed.
+   */
+  applyShape(kind: ShapeKind, shape: string): number {
+    if (this.isReadOnly) return 0;
+    const nodes = nodesToChange(this.#pageTree, kind, shape);
+    if (nodes.length === 0) return 0;
+    this.#mutate(() => {
+      for (const node of nodes) (node.props ??= {}).shape = shape;
+    });
+    return nodes.length;
   }
 
   /** Deletes a value so the property is unset again, e.g. a Tablet override going back to inheriting Mobile. Objects left empty by the delete are removed too. */

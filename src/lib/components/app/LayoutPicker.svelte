@@ -22,7 +22,16 @@
     "bottom-right": "M3 2.5h18v13H3z M14 10.5h5v3h-5z",
     none: "M3 2.5h18v13H3z M7 9h10",
 
-    // Corner shapes
+    // Card layouts: the media is the box, the text is the lines
+    "media-top": "M3 2.5h18v7H3z M3 12.5h14 M3 15.5h8",
+    "media-bottom": "M3 2.5h14 M3 5.5h8 M3 8.5h18v7H3z",
+    horizontal: "M3 3h8v12H3z M14 6.5h7 M14 9.5h7 M14 12.5h4.5",
+
+    // Corner shapes. squared and curved are the names the cards use for square and curve.
+    // A button's default shape, drawn as a lightly rounded box
+    default: "M5 4h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+    squared: "M3 4h18v10H3z",
+    curved: "M7 4h10a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z",
     square: "M3 4h18v10H3z",
     rounded: "M5 4h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
     curve: "M7 4h10a4 4 0 0 1 4 4v2a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z",

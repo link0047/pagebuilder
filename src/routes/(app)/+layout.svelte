@@ -26,6 +26,9 @@
   import InlineEditSplitButton from "#lib/components/app/InlineEditSplitButton.svelte";
   import Tooltip from "#lib/components/wcag-ui/Tooltip.svelte";
   import { setAppState } from "#lib/components/app/app-state.svelte.ts";
+  import { setSectionActions } from "#lib/components/app/section-actions.ts";
+  import SaveToLibraryDialog from "#lib/components/app/library/SaveToLibraryDialog.svelte";
+  import SaveAsTemplateDialog, { type TemplateSource } from "#lib/components/app/library/SaveAsTemplateDialog.svelte";
   import { EDIT_RESETS_STATUS, type BrandId, type BuildStatus } from "#lib/types/builds.types.ts";
   import type { AppNotification } from "#lib/types/notifications.types.ts";
 
@@ -37,7 +40,7 @@
   import { MAX_LINKS } from "#lib/schema/link-check.js";
   import CopyCheckDialog, { type CopyCheckReport } from "#lib/components/app/CopyCheckDialog.svelte";
   import { inspectHtml } from "#lib/utils/copy-check.ts";
-  import { screenshot, toBlob } from "#lib/utils/screenshot/index.ts";
+  import { screenshot } from "#lib/utils/screenshot/index.ts";
   import { attempt } from "#lib/utils/attempt.ts";
   import { getInitials } from "#lib/utils/getInitials.ts";
   import { generateBuildName } from "#lib/utils/buildName.ts";
@@ -62,6 +65,23 @@
   let exiting = $state(false);
   let settingsOpen = $state(false);
   let historyOpen = $state(false);
+  // Save to library: a plain copy of the section, taken when the menu item is chosen.
+  let saveSectionOpen = $state(false);
+  let sectionToSave = $state.raw<Record<string, unknown> | null>(null);
+  // Save as template: the page as it is now, including changes not saved yet.
+  let saveTemplateOpen = $state(false);
+  let templateSource = $state.raw<TemplateSource | null>(null);
+
+  // Called here, before the first await below: setContext only works while the component is starting up.
+  setSectionActions({
+    saveToLibrary(path) {
+      const node = appState.getNodeAtPath(path);
+      if (node?.type !== "component") return;
+      sectionToSave = $state.snapshot(node) as Record<string, unknown>;
+      saveSectionOpen = true;
+    },
+  });
+
   let cachedHTML = $state<string | null>(null);
   let cachedTreeHash = $state<string | null>(null);
   let isRenaming = $state(false);
@@ -72,7 +92,9 @@
   // to In Review or Approved, or saves by hand, and never on an auto-save. `thumbnailStale` is set by every save;
   // `thumbnailKey` is the page as it looked in the last screenshot, so changes that were undone don't take another.
   let thumbnailStale = false;
-  let thumbnailKey: string | null = null;
+  // The build and the page as they looked in the last screenshot. Per build: a copy that matches another build's
+  // last screenshot still needs one of its own.
+  let thumbnailKey: { buildId: string; page: string } | null = null;
   let thumbnailInFlight: Promise<void> = Promise.resolve();
   let undoRef = $state<HTMLButtonElement | null>(null);
   let redoRef = $state<HTMLButtonElement | null>(null);
@@ -160,6 +182,14 @@
   });
 
   const isEditor = $derived(activeRoute === "editor");
+
+  // A build you hold is open. The marker after the Editor label says so (a ring), and a filled dot says it has
+  // changes that aren't saved yet. It shows on every page, the editor included, since unsaved changes matter there too.
+  // Viewing someone else's build holds nothing, so it gets no marker.
+  const buildOpen = $derived(!appState.isViewOnly && (!!appState.currentBuildId || appState.isDirty));
+  const openBuildText = $derived(
+    `editing ${appState.buildName ?? "a build"}${appState.isDirty ? ", unsaved changes" : ""}`,
+  );
 
   const saveState = $derived<SaveState>(
     isSaving ? "saving"
@@ -334,10 +364,10 @@
 
   function takeThumbnail(buildId: string) {
     thumbnailStale = false;
-    const key = JSON.stringify($state.snapshot(appState.pageTree));
-    // Same page as the last screenshot (changes made and then undone): nothing new to show.
-    if (key === thumbnailKey) return;
-    thumbnailKey = key;
+    const page = JSON.stringify($state.snapshot(appState.pageTree));
+    // Same build and page as the last screenshot (changes made and then undone): nothing new to show.
+    if (thumbnailKey?.buildId === buildId && thumbnailKey.page === page) return;
+    thumbnailKey = { buildId, page };
     thumbnailInFlight = captureAndUploadThumbnail(buildId);
   }
 
@@ -348,24 +378,74 @@
     await thumbnailInFlight;
   }
 
+  // How big a build's picture is. Lists show it at 280 x 160, so this is twice that and a little taller.
+  const PICTURE_WIDTH = 640;
+  const PICTURE_MAX_HEIGHT = 400;
+
+  /**
+   * A picture of the top of the preview pane as a data URL, or null when there is no preview to take.
+   *
+   * It is shrunk and cut to the top of the page, then saved as a JPEG. The whole page as a PNG is several megabytes
+   * for a finished page, and the server turns away anything over 1.5 MB, so a build that was complete (a copy, say)
+   * kept its old picture for ever while a nearly empty new one went through.
+   */
+  async function capturePreviewImage(): Promise<string | null> {
+    const element = document.getElementById("preview-pane");
+    if (!element) return null;
+
+    const { canvas: source } = await screenshot(element);
+    const scale = Math.min(1, PICTURE_WIDTH / source.width);
+    const width = Math.max(1, Math.round(source.width * scale));
+    const height = Math.max(1, Math.min(PICTURE_MAX_HEIGHT, Math.round(source.height * scale)));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    // JPEG has no transparency, so the page's white goes down first
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, width, height);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(source, 0, 0, source.width, Math.round(height / scale), 0, 0, width, height);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  }
+
   async function captureAndUploadThumbnail(buildId: string) {
     try {
-      const element = document.getElementById("preview-pane");
-      if (!element) return;
+      const base64 = await capturePreviewImage();
+      if (!base64) return;
 
-      const result = await screenshot(element);
-      const blob = await toBlob(result.canvas);
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
       const { url } = await uploadThumbnail({ base64, buildId, folder: "builds" });
       await setBuildThumbnail({ id: buildId, thumbnailUrl: url });
     } catch (error) {
       console.error("Failed to capture thumbnail", error);
+      notify("Your changes are saved, but the picture in Builds couldn't be updated.");
     }
+  }
+
+  // A template has no id until it is saved, so its picture is stored under a new one.
+  async function captureTemplateThumbnail(): Promise<string | null> {
+    const base64 = await capturePreviewImage();
+    if (!base64) return null;
+
+    const { url } = await uploadThumbnail({ base64, buildId: crypto.randomUUID(), folder: "templates" });
+    return url;
+  }
+
+  // ---- Saving to the library ----
+
+  function openSaveAsTemplate() {
+    if (!appState.can("manageTemplates")) return;
+    templateSource = {
+      name: appState.buildName ?? "",
+      brand: appState.brand,
+      buildType: appState.buildType,
+      content: $state.snapshot(appState.pageTree) as RootNode,
+      // The page may have changed since the last screenshot, so the template gets its own.
+      thumbnailUrl: null,
+    };
+    saveTemplateOpen = true;
   }
 
   async function handleRename(name: string) {
@@ -390,12 +470,21 @@
     appState.setBrand(brand);
   }
 
+  // Closes the build and goes back to the page it was opened from (the Builds list with its filters, or the
+  // Library), or to the Builds list. The editor with no build is only an empty screen. The page changes first,
+  // so the editor doesn't flash its empty state.
+  async function leaveEditor() {
+    const target = appState.takeReturnTo() ?? "/builds";
+    await goto(target);
+    appState.clearBuild();
+  }
+
   // The build was archived or deleted from its settings, so close it the way Exit editing does.
   async function handleLeftBuild() {
     settingsOpen = false;
     const id = appState.currentBuildId;
     if (id && !appState.isViewOnly) await attempt(releaseLock({ id }));
-    appState.clearBuild();
+    await leaveEditor();
   }
 
   function openHistory() {
@@ -439,7 +528,7 @@
 
     // A viewer holds no lock and has nothing to save, so leaving is just closing the build.
     if (appState.isViewOnly) {
-      appState.clearBuild();
+      await leaveEditor();
       return;
     }
 
@@ -455,7 +544,7 @@
       if (appState.currentBuildId) {
         await releaseLock({ id: appState.currentBuildId });
       }
-      appState.clearBuild();
+      await leaveEditor();
     } finally {
       exiting = false;
     }
@@ -470,7 +559,7 @@
       if (appState.currentBuildId) releaseLock({ id: appState.currentBuildId });
       await new Promise((resolve) => setTimeout(resolve, 250));
       showExitModal = false;
-      appState.clearBuild();
+      await leaveEditor();
     } finally {
       exiting = false;
     }
@@ -483,7 +572,7 @@
       if (appState.currentBuildId) releaseLock({ id: appState.currentBuildId });
       showExitModal = false;
       await new Promise((resolve) => setTimeout(resolve, 250));
-      appState.clearBuild();
+      await leaveEditor();
     } finally {
       exiting = false;
     }
@@ -533,6 +622,7 @@
         openHistory();
         return;
       case "duplicate": return void handleDuplicate();
+      case "save-as-template": return openSaveAsTemplate();
       case "copy-link": return void handleCopyLink();
       case "download-html": return void handleDownloadHTML();
       case "exit": return void handleExit();
@@ -817,7 +907,13 @@
       {copyButtonText}
     </Button>
     {#if appState.currentBuildId}
-      <BuildMenu {autoSave} canSave={appState.isDirty && !isSaving} viewOnly={appState.isReadOnly} onaction={handleBuildMenu} />
+      <BuildMenu
+        {autoSave}
+        canSave={appState.isDirty && !isSaving}
+        viewOnly={appState.isReadOnly}
+        canSaveAsTemplate={appState.can("manageTemplates")}
+        onaction={handleBuildMenu}
+      />
     {/if}
     <span class="app-header-divider" aria-hidden="true"></span>
   {/if}
@@ -869,6 +965,20 @@
   {/snippet}
 </Dialog>
 
+<SaveToLibraryDialog
+  bind:open={saveSectionOpen}
+  section={sectionToSave as { name: string } | null}
+  brand={appState.brand}
+  onsaved={(message) => notify(message)}
+/>
+
+<SaveAsTemplateDialog
+  bind:open={saveTemplateOpen}
+  source={templateSource}
+  captureThumbnail={captureTemplateThumbnail}
+  onsaved={(name) => notify(`Saved “${name}” as a template.`)}
+/>
+
 <CopyCheckDialog bind:open={copyCheckOpen} report={copyCheckReport} oncopy={copyAfterCheck} />
 
 <!-- Always mounted, so opening it slides in instead of appearing already open. -->
@@ -900,13 +1010,24 @@
 <div class="app">
   <AppHeader leading={headerLeading} trailing={headerTrailing} />
   <NavigationRail>
-    <NavigationRailItem href={"/editor"} active={activeRoute === "editor"} data-sveltekit-preload-data="tap">
+    <NavigationRailItem
+      href={"/editor"}
+      active={activeRoute === "editor"}
+      title={buildOpen ? openBuildText.charAt(0).toUpperCase() + openBuildText.slice(1) : undefined}
+      data-sveltekit-preload-data="tap"
+    >
       {#snippet icon()}
         <Icon>
           <use href="#editor" />
         </Icon>
       {/snippet}
-      Editor
+      <span class="app-rail-label">
+        Editor
+        {#if buildOpen}
+          <span class={["app-rail-status", appState.isDirty && "app-rail-status--unsaved"]} aria-hidden="true"></span>
+          <span class="app-visually-hidden">, {openBuildText}</span>
+        {/if}
+      </span>
     </NavigationRailItem>
     <NavigationRailItem href={"/builds"} active={activeRoute === "builds"} data-sveltekit-preload-data="tap">
       {#snippet icon()}
@@ -916,7 +1037,7 @@
       {/snippet}
       Builds
     </NavigationRailItem>
-    <NavigationRailItem href="/library" disabled active={activeRoute === "library"}>
+    <NavigationRailItem href="/library" active={activeRoute === "library"}>
       {#snippet icon()}
         <Icon>
           <use href="#library" />
@@ -976,6 +1097,43 @@
     font-weight: 700;
     line-height: 1rem;
     text-align: center;
+  }
+
+  /*
+   * A build is open. The marker sits after the label, out of the icon's way, like the modified dot on an editor tab.
+   * A ring is an open build and a filled dot is one with unsaved changes, so the two differ in shape and not only in
+   * colour. The item's name says the same in words. It is positioned so the label stays centred under the icon.
+   */
+  .app-rail-label {
+    position: relative;
+  }
+
+  .app-rail-status {
+    position: absolute;
+    inset-inline-start: calc(100% + .25rem);
+    inset-block-start: 50%;
+    translate: 0 -50%;
+    inline-size: .5rem;
+    block-size: .5rem;
+    box-sizing: border-box;
+    border: .125rem solid #2a508f;
+    border-radius: 50%;
+  }
+
+  .app-rail-status--unsaved {
+    border-color: #c26a00;
+    background-color: #c26a00;
+  }
+
+  @media (forced-colors: active) {
+    .app-rail-status {
+      forced-color-adjust: none;
+      border-color: Highlight;
+    }
+
+    .app-rail-status--unsaved {
+      background-color: Highlight;
+    }
   }
 
   .app-visually-hidden {

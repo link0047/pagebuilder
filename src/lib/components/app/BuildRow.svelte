@@ -4,6 +4,8 @@
   import Image from "#lib/components/wcag-ui/Image.svelte";
   import BuildActions from "./BuildActions.svelte";
   import BuildTag from "./BuildTag.svelte";
+  import { getAppState } from "./app-state.svelte.ts";
+  import { openActionFor } from "./build-open.ts";
   import {
     BRANDS,
     STATUS_COLORS,
@@ -17,25 +19,35 @@
   type Props = {
     build: Build;
     currentUser: string;
-    isAdmin?: boolean;
     onaction?: (action: BuildAction, build: Build) => void;
   };
 
-  let { build, currentUser, isAdmin = false, onaction }: Props = $props();
+  let { build, currentUser, onaction }: Props = $props();
+
+  const appState = getAppState();
 
   const brand = $derived(BRANDS[build.brand]);
   const lockedByOther = $derived(isLockedByOther(build, currentUser));
   const sync = $derived(getSyncState(build));
   const goLive = $derived(getGoLiveState(build));
+  // What a click on the row does. Null for a deleted build, which can only be restored.
+  const openAs = $derived(openActionFor(build, { lockedByOther, canEdit: appState.can("edit") }));
 </script>
 
-<div role="row" class="app-build-row">
+<div role="row" class={["app-build-row", openAs && "app-build-row--openable"]}>
   <div role="rowheader" class="app-build-row__cell app-build-row__name">
     <div class="app-build-row__thumb">
       <Image class="app-build-row__thumb-img" src={build.thumbnail ?? undefined} alt="" width={56} height={40} />
     </div>
     <div class="app-build-row__name-text">
-      <span class="app-build-row__title">{build.name}</span>
+      <span class="app-build-row__title">
+        {#if openAs}
+          <!-- The name is the button. Its click area is stretched over the whole row (see the ::after below). -->
+          <button type="button" class="app-build-row__open" onclick={() => onaction?.(openAs, build)}>{build.name}</button>
+        {:else}
+          {build.name}
+        {/if}
+      </span>
       {#if lockedByOther && build.lockedBy}
         <BuildTag tone="warning" icon="lock">{build.lockedBy} is editing</BuildTag>
       {/if}
@@ -71,7 +83,7 @@
   </div>
 
   <div role="cell" class="app-build-row__cell app-build-row__actions">
-    <BuildActions {build} {lockedByOther} {isAdmin} {onaction} />
+    <BuildActions {build} {lockedByOther} {onaction} />
   </div>
 </div>
 
@@ -99,6 +111,7 @@
   /* ── Base ── */
   /* The columns come from BuildList. The row inherits them through subgrid. */
   .app-build-row {
+    position: relative;
     display: grid;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
@@ -147,6 +160,30 @@
     overflow-wrap: anywhere;
   }
 
+  /* Looks like the title, not a button. */
+  .app-build-row__open {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  /* Covers the whole row, so a click anywhere on it opens the build. The actions sit over it. */
+  .app-build-row__open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .app-build-row__open:focus-visible {
+    outline: none;
+  }
+
   .app-build-row__brand {
     display: flex;
     align-items: center;
@@ -165,11 +202,24 @@
     color: var(--app-build-row-muted-color);
   }
 
+  /* Above the click area of the row, so the buttons keep their own clicks. */
   .app-build-row__actions {
+    position: relative;
+    z-index: 1;
     justify-self: end;
   }
 
   /* ── States ── */
+  .app-build-row--openable {
+    cursor: pointer;
+  }
+
+  /* The ring goes on the row, because the button itself is hidden behind it. */
+  .app-build-row:has(.app-build-row__open:focus-visible) {
+    outline: 2px solid var(--wcag-ui-focus-color, #007acc);
+    outline-offset: -2px;
+  }
+
   .app-build-row:hover,
   .app-build-row:focus-within {
     background: var(--app-build-row-hover-bg-color);

@@ -1,7 +1,7 @@
 import { query, command } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { sql } from "#lib/server/database/index.js";
-import { requireAuth, requireCan } from "#lib/server/session.js";
+import { requireAuth, requireCan, isAdmin } from "#lib/server/session.js";
 import { withErrors } from "#lib/server/errors.js";
 import { jsonb } from "#lib/server/builds/queries.js";
 import { nameMatch } from "#lib/server/search.js";
@@ -14,6 +14,10 @@ import {
 import type { TemplateResult } from "#lib/types/builds.types.js";
 
 // The built-in Blank template is BLANK_TEMPLATE in builds.types.ts, not a row here.
+//
+// A template starts every new build of its brand, so creating one, changing one and deleting one need the
+// manageTemplates capability (Lead and Admin). A Lead changes only the templates they made. An Admin can change
+// or delete any, so a template does not outlive the person who made it.
 export const getTemplates = query(listTemplatesSchema, async ({ brand, q }) => {
   requireAuth();
   return (await sql`
@@ -31,7 +35,7 @@ export const getTemplates = query(listTemplatesSchema, async ({ brand, q }) => {
 export const createTemplate = command(
   createTemplateSchema,
   async ({ name, description, buildType, brand, content, thumbnailUrl }) => {
-    const user = requireCan("edit");
+    const user = requireCan("manageTemplates");
     return withErrors("Failed to create template", async () => {
       const result = await sql`
         INSERT INTO templates (name, description, build_type, brand, content, thumbnail_url, created_by, updated_by)
@@ -46,7 +50,7 @@ export const createTemplate = command(
 export const updateTemplate = command(
   updateTemplateSchema,
   async ({ id, name, description, buildType, brand, content, thumbnailUrl }) => {
-    const user = requireCan("edit");
+    const user = requireCan("manageTemplates");
     return withErrors("Failed to update template", async () => {
       const result = await sql`
         UPDATE templates
@@ -58,7 +62,7 @@ export const updateTemplate = command(
           content = COALESCE(${content ? jsonb(content) : null}::jsonb, content),
           thumbnail_url = COALESCE(${thumbnailUrl ?? null}, thumbnail_url),
           updated_by = ${user.id}
-        WHERE id = ${id} AND created_by = ${user.id}
+        WHERE id = ${id} AND (created_by = ${user.id} OR ${isAdmin(user)}::boolean)
         RETURNING id, name, to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at
       `;
       if (result.length === 0) error(404, "Template not found or unauthorized");
@@ -68,10 +72,10 @@ export const updateTemplate = command(
 );
 
 export const deleteTemplate = command(deleteTemplateSchema, async ({ id }) => {
-  const user = requireCan("edit");
+  const user = requireCan("manageTemplates");
   return withErrors("Failed to delete template", async () => {
     const result = await sql`
-      DELETE FROM templates WHERE id = ${id} AND created_by = ${user.id} RETURNING id
+      DELETE FROM templates WHERE id = ${id} AND (created_by = ${user.id} OR ${isAdmin(user)}::boolean) RETURNING id
     `;
     if (result.length === 0) error(404, "Template not found or unauthorized");
     return { success: true };

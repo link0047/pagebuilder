@@ -425,7 +425,7 @@ export const collectionBlock = defineComponent({
           supportingText: "",
           href: "",
           variant: "outlined",
-          shape: "rounded",
+          // shape comes from the build's brand when the card is added (see brand-defaults.ts)
           layout: "media-top",
         },
         defaultMeta: { label: "Card" },

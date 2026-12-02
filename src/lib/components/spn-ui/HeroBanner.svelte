@@ -34,6 +34,11 @@
     textAlign?: TextAlign;
   };
 
+  export type HeroBannerShape = "squared" | "rounded" | "curved";
+
+  /** Corner radius for each shape. "rounded" matches the editorial card. */
+  const SHAPE_RADIUS: Record<HeroBannerShape, string> = { squared: "0", rounded: "1rem", curved: "1.5rem" };
+
   /** A hero shows an image or a video, not both. Without a type it is an image, as in builds saved before video. */
   export type HeroBannerMediaType = "image" | "video";
 
@@ -76,8 +81,15 @@
   // The config owns these, so passing them directly would fight the per-device values
   export type Props = Omit<
     HeroProps,
-    "src" | "srcset" | "sources" | "placement" | "textAlign" | "padding" | "gap" | "layout" | "contentPosition"
+    "src" | "srcset" | "sources" | "placement" | "textAlign" | "padding" | "gap" | "layout" | "contentPosition" | "shape" | "backgroundColor"
   > & {
+    /**
+     * Fill behind the text when it sits beside or below the image (the split and stacked layouts, per device).
+     * Text over the image (overlay) has no fill, so the picture shows through.
+     */
+    backgroundColor?: string;
+    /** Corners of the banner. Default "squared", which is how every hero saved before this option looks. */
+    shape?: HeroBannerShape;
     config: HeroBannerConfig;
     mediaType?: HeroBannerMediaType;
     /** Video only: the image shown until the video plays, and kept for reduced motion and data saver. */
@@ -357,7 +369,11 @@
 
   // Inline styles can't carry media queries, so each device's values go into their own
   // variables (-m / -t / -d) and the <style> block below picks one per breakpoint.
-  function toVars(resolved: Record<Device, { content: ResolvedContent }>, layouts: Record<Device, HeroBannerLayout>): string[] {
+  function toVars(
+    resolved: Record<Device, { content: ResolvedContent }>,
+    layouts: Record<Device, HeroBannerLayout>,
+    fill?: string,
+  ): string[] {
     return DEVICES.flatMap((device) => {
       const rules = LAYOUT_RULES[layouts[device]];
       const { placement, textAlign, padding, gap } = resolved[device].content;
@@ -376,13 +392,20 @@
         `--spn-ui-hero-banner-content-position-${s}: ${rules.contentPosition}`,
         `--spn-ui-hero-banner-content-inset-${s}: ${rules.contentInset}`,
         `--spn-ui-hero-banner-content-events-${s}: ${rules.contentEvents}`,
+        `--spn-ui-hero-banner-content-bg-${s}: ${fill && layouts[device] !== "overlay" ? fill : "transparent"}`,
       ];
     });
   }
 </script>
 
 <script lang="ts">
-  let { config, layout, mediaType, poster, pauseControl, style, class: className, children, ...restProps }: Props = $props();
+  let { config, layout, mediaType, poster, pauseControl, shape, backgroundColor, style, class: className, children, ...restProps }: Props = $props();
+
+  // A value the editor doesn't offer (an old or hand-edited build) counts as squared
+  const radius = $derived(shape && shape !== "squared" ? SHAPE_RADIUS[shape] : undefined);
+  // Only a plain colour string goes into the style, so a stray value can't add other declarations
+  const fill = $derived(typeof backgroundColor === "string" && /^[#a-z0-9(),.%\s/-]+$/i.test(backgroundColor.trim()) ? backgroundColor.trim() : undefined);
+  const shapedClass = $derived(radius ? "spn-ui-hero-banner--shaped" : undefined);
 
   const isVideo = $derived(mediaType === "video");
 
@@ -408,14 +431,15 @@
 
   // Keep any style the caller passed, with the generated variables layered on top
   const mergedStyle = $derived(
-    [style, ...(resolved ? toVars(resolved, layouts) : [])].filter(Boolean).join("; ") || undefined
+    [style, radius && `--spn-ui-hero-banner-radius: ${radius}`, ...(resolved ? toVars(resolved, layouts, fill) : [])].filter(Boolean).join("; ") || undefined
   );
 
   const videoStyle = $derived(
     resolvedVideo
       ? [
           style,
-          ...toVars(resolvedVideo, layouts),
+          radius && `--spn-ui-hero-banner-radius: ${radius}`,
+          ...toVars(resolvedVideo, layouts, fill),
           `--spn-ui-hero-banner-ratio-m: ${resolvedVideo.mobile.ratio}`,
           `--spn-ui-hero-banner-ratio-t: ${resolvedVideo.tablet.ratio}`,
           `--spn-ui-hero-banner-ratio-d: ${resolvedVideo.desktop.ratio}`,
@@ -433,7 +457,7 @@
 
 {#if isVideo}
   {#if resolvedVideo}
-    <div {...dataAttrs} class={["spn-ui-hero-video", className]} style={videoStyle}>
+    <div {...dataAttrs} class={["spn-ui-hero-video", shapedClass, className]} style={videoStyle}>
       <div class="spn-ui-hero-video__media" data-spn-hero-video={pauseOn ? "" : undefined}>
         <spn-ui-video poster={poster?.trim() || undefined}>
           {#each videoSources as source (source.media ?? "default")}
@@ -462,7 +486,7 @@
 {:else if resolved}
   <Hero
     {...restProps}
-    class={["spn-ui-hero-banner", className]}
+    class={["spn-ui-hero-banner", shapedClass, className]}
     src={resolved.mobile.image.src}
     srcset={resolved.mobile.image.src2x ? toSrcset(resolved.mobile.image) : undefined}
     {sources}
@@ -476,6 +500,13 @@
 <style>
   /* The element is rendered by Hero, so these need :global. The doubled class (0,2,0) beats
      Hero's own placement and variable defaults regardless of stylesheet order. */
+
+  /* --- Shape ---
+     Only a shaped banner clips, so a squared one (the default) can't lose a focus ring or content at its edge. */
+  :global(.spn-ui-hero-banner--shaped) {
+    border-radius: var(--spn-ui-hero-banner-radius);
+    overflow: hidden;
+  }
 
   /* --- Mobile (base) --- */
   :global(.wcag-ui-hero.spn-ui-hero-banner) {
@@ -502,6 +533,7 @@
     grid-area: var(--spn-ui-hero-banner-content-area-m);
     position: var(--spn-ui-hero-banner-content-position-m);
     inset: var(--spn-ui-hero-banner-content-inset-m);
+    background-color: var(--spn-ui-hero-banner-content-bg-m);
     pointer-events: var(--spn-ui-hero-banner-content-events-m);
   }
 
@@ -523,6 +555,7 @@
       grid-area: var(--spn-ui-hero-banner-content-area-t);
       position: var(--spn-ui-hero-banner-content-position-t);
       inset: var(--spn-ui-hero-banner-content-inset-t);
+      background-color: var(--spn-ui-hero-banner-content-bg-t);
       pointer-events: var(--spn-ui-hero-banner-content-events-t);
     }
 
@@ -549,6 +582,7 @@
       grid-area: var(--spn-ui-hero-banner-content-area-d);
       position: var(--spn-ui-hero-banner-content-position-d);
       inset: var(--spn-ui-hero-banner-content-inset-d);
+      background-color: var(--spn-ui-hero-banner-content-bg-d);
       pointer-events: var(--spn-ui-hero-banner-content-events-d);
     }
 
@@ -607,6 +641,7 @@
     grid-area: var(--spn-ui-hero-banner-content-area-m);
     position: var(--spn-ui-hero-banner-content-position-m);
     inset: var(--spn-ui-hero-banner-content-inset-m);
+    background-color: var(--spn-ui-hero-banner-content-bg-m);
     pointer-events: var(--spn-ui-hero-banner-content-events-m);
     z-index: 2;
     box-sizing: border-box;
@@ -659,6 +694,7 @@
       grid-area: var(--spn-ui-hero-banner-content-area-t);
       position: var(--spn-ui-hero-banner-content-position-t);
       inset: var(--spn-ui-hero-banner-content-inset-t);
+      background-color: var(--spn-ui-hero-banner-content-bg-t);
       pointer-events: var(--spn-ui-hero-banner-content-events-t);
       justify-content: var(--spn-ui-hero-banner-valign-t);
       align-items: var(--spn-ui-hero-banner-halign-t);
@@ -686,6 +722,7 @@
       grid-area: var(--spn-ui-hero-banner-content-area-d);
       position: var(--spn-ui-hero-banner-content-position-d);
       inset: var(--spn-ui-hero-banner-content-inset-d);
+      background-color: var(--spn-ui-hero-banner-content-bg-d);
       pointer-events: var(--spn-ui-hero-banner-content-events-d);
       justify-content: var(--spn-ui-hero-banner-valign-d);
       align-items: var(--spn-ui-hero-banner-halign-d);

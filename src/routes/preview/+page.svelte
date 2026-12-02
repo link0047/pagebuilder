@@ -8,6 +8,11 @@
   onMount(() => {
     import("#lib/components/web-components/pagebuilder-overlay.js");
 
+    // Two outlines: one for the pointer, one for the selection. The selection box is added last, so it paints on top.
+    const hoverOverlay = document.createElement("pagebuilder-overlay");
+    hoverOverlay.setAttribute("variant", "hover");
+    document.body.appendChild(hoverOverlay);
+
     const overlay = document.createElement("pagebuilder-overlay");
     document.body.appendChild(overlay);
 
@@ -22,6 +27,9 @@
       // console.log(event.data?.type);
       switch (event.data?.type) {
         case "tree-update": {
+          // While an item is dragged the overlay moves it directly. A copy of the page from a moment ago would
+          // snap it back, and the update sent when the pointer is released arrives after the drag has ended.
+          if (overlay.hasAttribute("dragging")) break;
           tree = event.data.tree;
           break;
         }
@@ -100,6 +108,7 @@
       if (hoverTimer) clearTimeout(hoverTimer);
       controller.abort();
       overlay.remove();
+      hoverOverlay.remove();
     };
   });
 </script>

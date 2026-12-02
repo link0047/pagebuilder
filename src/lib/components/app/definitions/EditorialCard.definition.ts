@@ -134,6 +134,17 @@ export const editorialCard = defineComponent({
         collapsed: true,
         controls: [
           {
+            type: "layout-picker",
+            label: "Shape",
+            property: "props.shape",
+            defaultValue: "rounded",
+            options: [
+              { value: "squared", text: "Squared" },
+              { value: "rounded", text: "Rounded" },
+              { value: "curved", text: "Curved" },
+            ]
+          },
+          {
             type: "colorpicker",
             label: "Background Color",
             property: "props.backgroundColor",

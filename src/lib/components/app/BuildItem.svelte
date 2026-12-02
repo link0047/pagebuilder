@@ -7,17 +7,16 @@
   type Props = {
     build: Build;
     currentUser: string;
-    isAdmin?: boolean;
     onaction?: (action: BuildAction, build: Build) => void;
   };
 
-  let { build, currentUser, isAdmin = false, onaction }: Props = $props();
+  let { build, currentUser, onaction }: Props = $props();
 
   const buildView = getBuildView();
 </script>
 
 {#if buildView.view === "list"}
-  <BuildRow {build} {currentUser} {isAdmin} {onaction} />
+  <BuildRow {build} {currentUser} {onaction} />
 {:else}
-  <BuildCard {build} {currentUser} {isAdmin} {onaction} />
+  <BuildCard {build} {currentUser} {onaction} />
 {/if}

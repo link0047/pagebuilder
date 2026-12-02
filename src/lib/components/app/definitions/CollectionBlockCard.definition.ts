@@ -98,7 +98,7 @@ export const collectionBlockCard = defineComponent({
         collapsed: true,
         controls: [
           {
-            type: "select",
+            type: "segmentedbutton",
             label: "Variant",
             property: "props.variant",
             defaultValue: "outlined",
@@ -109,7 +109,23 @@ export const collectionBlockCard = defineComponent({
             ]
           },
           {
-            type: "select",
+            // Only the elevated variant has a shadow, so the setting appears with it. Older builds stored 0 to 5:
+            // 2 shows as Low and 4 as Medium, and the stored value is left alone until the author picks one.
+            type: "segmentedbutton",
+            label: "Elevation",
+            property: "props.elevation",
+            showWhen: { property: "props.variant", in: ["elevated"], default: "outlined" },
+            defaultValue: "0",
+            aliases: { "2": "1", "4": "3" },
+            options: [
+              { value: "0", text: "None" },
+              { value: "1", text: "Low" },
+              { value: "3", text: "Medium" },
+              { value: "5", text: "High" },
+            ]
+          },
+          {
+            type: "layout-picker",
             label: "Shape",
             property: "props.shape",
             defaultValue: "rounded",
@@ -120,36 +136,24 @@ export const collectionBlockCard = defineComponent({
             ]
           },
           {
-            type: "select",
+            type: "layout-picker",
             label: "Layout",
             property: "props.layout",
             defaultValue: "media-top",
             options: [
-              { value: "media-top", text: "Media Top" },
-              { value: "media-bottom", text: "Media Bottom" },
+              { value: "media-top", text: "Media top" },
+              { value: "media-bottom", text: "Media bottom" },
               { value: "horizontal", text: "Horizontal" },
-            ]
-          },
-          {
-            type: "select",
-            label: "Elevation",
-            property: "props.elevation",
-            defaultValue: "0",
-            options: [
-              { value: "0", text: "None" },
-              { value: "1", text: "Level 1" },
-              { value: "2", text: "Level 2" },
-              { value: "3", text: "Level 3" },
-              { value: "4", text: "Level 4" },
-              { value: "5", text: "Level 5" },
             ]
           },
           {
             type: "switch",
             label: "Disable hover",
-            description: "Turns off the hover and focus effects on linked cards.",
+            description: "Turns off the hover and focus effects on the card.",
             property: "props.disableHover",
             defaultValue: false,
+            // Only a linked card has hover and focus effects
+            showWhen: { property: "props.href", filled: true },
           }
         ]
       }

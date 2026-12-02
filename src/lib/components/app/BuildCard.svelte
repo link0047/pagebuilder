@@ -4,6 +4,8 @@
   import Image from "#lib/components/wcag-ui/Image.svelte";
   import BuildActions from "./BuildActions.svelte";
   import BuildTag from "./BuildTag.svelte";
+  import { getAppState } from "./app-state.svelte.ts";
+  import { openActionFor } from "./build-open.ts";
   import {
     BRANDS,
     STATUS_COLORS,
@@ -17,16 +19,19 @@
   type Props = {
     build: Build;
     currentUser: string;
-    isAdmin?: boolean;
     onaction?: (action: BuildAction, build: Build) => void;
   };
 
-  let { build, currentUser, isAdmin = false, onaction }: Props = $props();
+  let { build, currentUser, onaction }: Props = $props();
+
+  const appState = getAppState();
 
   const brand = $derived(BRANDS[build.brand]);
   const lockedByOther = $derived(isLockedByOther(build, currentUser));
   const sync = $derived(getSyncState(build));
   const goLive = $derived(getGoLiveState(build));
+  // What a click on the card does. Null for a deleted build, which can only be restored.
+  const openAs = $derived(openActionFor(build, { lockedByOther, canEdit: appState.can("edit") }));
 
   // "Copied 3 hours ago · up to date" and "Goes live Oct 7 (overdue)".
   const syncText = $derived(
@@ -44,7 +49,7 @@
   const summary = $derived([syncText, goLiveText].filter(Boolean).join(" · "));
 </script>
 
-<li class="app-build-card">
+<li class={["app-build-card", openAs && "app-build-card--openable"]}>
   <div class="app-build-card__media">
     <Image class="app-build-card__media-img" src={build.thumbnail ?? undefined} alt="" width={280} height={160} />
 
@@ -52,7 +57,10 @@
       <Chip size="xs" color={STATUS_COLORS[build.status]}>{build.status}</Chip>
     </div>
 
-    <BuildActions {build} {lockedByOther} {isAdmin} appearance="overlay" {onaction} />
+    <!-- Above the click area of the whole card, so these buttons keep their own clicks. -->
+    <div class="app-build-card__actions-layer">
+      <BuildActions {build} {lockedByOther} appearance="overlay" {onaction} />
+    </div>
 
     {#if lockedByOther && build.lockedBy}
       <div class="app-build-card__lock">
@@ -62,7 +70,14 @@
   </div>
 
   <div class="app-build-card__body">
-    <h3 class="app-build-card__title">{build.name}</h3>
+    <h3 class="app-build-card__title">
+      {#if openAs}
+        <!-- The name is the button. Its click area is stretched over the whole card (see the ::after below). -->
+        <button type="button" class="app-build-card__open" onclick={() => onaction?.(openAs, build)}>{build.name}</button>
+      {:else}
+        {build.name}
+      {/if}
+    </h3>
     <p class="app-build-card__meta">
       <Badge dot size="xs" style="--wcag-ui-badge-bg-color: {brand.color}; --wcag-ui-badge-border-width: 0;" />
       <span class="app-visually-hidden">{brand.label}.</span>
@@ -127,6 +142,42 @@
     inset-inline-start: var(--app-build-card-status-offset);
   }
 
+  /* The layer is the thumbnail's size and lets clicks through, except on the buttons inside it. */
+  .app-build-card__actions-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .app-build-card__actions-layer :global(.app-build-actions) {
+    pointer-events: auto;
+  }
+
+  /* Looks like the title, not a button. */
+  .app-build-card__open {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  /* Covers the whole card, so a click anywhere on it opens the build. The buttons above sit over it. */
+  .app-build-card__open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .app-build-card__open:focus-visible {
+    outline: none;
+  }
+
   .app-build-card__lock {
     position: absolute;
     inset-inline: 0;
@@ -173,6 +224,16 @@
   }
 
   /* ── States ── */
+  .app-build-card--openable {
+    cursor: pointer;
+  }
+
+  /* The ring goes on the thumbnail, like hover, because the button itself is hidden behind the card. */
+  .app-build-card:has(.app-build-card__open:focus-visible) .app-build-card__media {
+    outline: 2px solid var(--wcag-ui-focus-color, #007acc);
+    outline-offset: 2px;
+  }
+
   .app-build-card:is(:hover, :focus-within) .app-build-card__media {
     border-color: var(--app-build-card-accent-color);
     box-shadow: 0 0 0 var(--app-build-card-media-border-width) var(--app-build-card-accent-color);

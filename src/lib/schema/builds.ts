@@ -150,15 +150,14 @@ export const lockBuildSchema = v.object({
 // Raise it if real thumbnails are larger.
 const MAX_THUMBNAIL_BASE64_LENGTH = 2_000_000;
 
+/** Where thumbnails may be stored: build thumbnails and template thumbnails. */
+export const THUMBNAIL_FOLDERS = ["builds", "templates"] as const;
+
 export const uploadThumbnailSchema = v.object({
   buildId: uuidSchema,
-  // Slash-separated segments of letters, digits, "_" and "-". No "..", no
-  // leading or trailing slash, so it can't escape the storage prefix.
-  folder: v.pipe(
-    v.string(),
-    v.maxLength(100),
-    v.regex(/^[a-z0-9_-]+(\/[a-z0-9_-]+)*$/i, "Invalid folder")
-  ),
+  // A fixed list, not free text. The file is stored at folder/buildId, so a free folder let someone write over
+  // another path, such as avatars/<someone's id>. Avatars have their own upload and path.
+  folder: v.picklist(THUMBNAIL_FOLDERS, "Invalid folder"),
   // Raster formats only. data:image/svg+xml can carry scripts.
   base64: v.pipe(
     v.string(),

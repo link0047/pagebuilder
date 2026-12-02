@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { getBuildHead, getBuildList, updateBuild } from "#lib/api/builds.remote.ts";
+  import { getBuild, getBuildHead, getBuildList, updateBuild } from "#lib/api/builds.remote.ts";
   import {
     archiveBuildAction,
     deleteBuildAction,
@@ -16,9 +16,11 @@
   import type { Filters, SortKey } from "#lib/components/app/build-filters.ts";
   import type { Build, BuildAction, ViewMode } from "#lib/components/app/build.types.ts";
   import type { BrandId, BuildListItem } from "#lib/types/builds.types.ts";
+  import type { RootNode } from "#lib/components/types.ts";
   import BuildManager from "#lib/components/app/BuildManager.svelte";
   import BuildSettingsSheet from "#lib/components/app/BuildSettingsSheet.svelte";
   import NewBuildDialog from "#lib/components/app/NewBuildDialog.svelte";
+  import SaveAsTemplateDialog, { type TemplateSource } from "#lib/components/app/library/SaveAsTemplateDialog.svelte";
   import { copyToClipboard } from "#lib/utils/clipboard.ts";
   import { attempt } from "#lib/utils/attempt.ts";
   import Banner from "#lib/components/wcag-ui/Banner.svelte";
@@ -37,7 +39,9 @@
   let loadState = $state<"loading" | "ready" | "error">("loading");
 
   // `silent` refreshes after an action without swapping the list for the loading message.
-  async function loadAll(silent = false) {
+  // `refresh` asks the server again instead of returning the cached rows. A silent load always does. Opening the page
+  // does too, so a build you just left shows its new status, name and thumbnail.
+  async function loadAll(silent = false, refresh = silent) {
     if (!silent) loadState = "loading";
     try {
       const all: BuildListItem[] = [];
@@ -46,7 +50,7 @@
         const request = getBuildList({ limit: PAGE_SIZE, cursor });
         // Remote queries are cached by their arguments, so asking again returns the old rows.
         // After an action the cache has to be refreshed first, or the list never changes.
-        if (silent) await request.refresh();
+        if (refresh) await request.refresh();
         const rows = await request;
         all.push(...rows);
         if (rows.length < PAGE_SIZE) break;
@@ -161,6 +165,9 @@
   let settingsId = $state<string | null>(null);
   let isSettingsOpen = $state(false);
   let pendingDelete = $state<BuildListItem | null>(null);
+  // Save as template, from a build in the list: its last saved version and its own thumbnail.
+  let isTemplateOpen = $state(false);
+  let templateSource = $state.raw<TemplateSource | null>(null);
   let isDeleteOpen = $state(false);
   let isDeleting = $state(false);
 
@@ -267,8 +274,29 @@
         break;
 
       case "save-as-template":
-        notify("Not available yet");
+        await openSaveAsTemplate(row);
         break;
+    }
+  }
+
+  async function openSaveAsTemplate(row: BuildListItem) {
+    if (!appState.can("manageTemplates")) return;
+    try {
+      const request = getBuild({ id: row.id });
+      // Remote queries are cached by their arguments, so a build edited since it was last read needs a refresh.
+      await request.refresh();
+      const full = await request;
+      templateSource = {
+        name: full.name,
+        brand: full.brand,
+        buildType: full.build_type,
+        content: full.content as RootNode,
+        thumbnailUrl: full.thumbnail_url ?? null,
+      };
+      isTemplateOpen = true;
+    } catch (error) {
+      console.error("Failed to load the build for a template:", error);
+      notify("Couldn't open this build. Try again.");
     }
   }
 
@@ -291,7 +319,7 @@
     }
   }
 
-  onMount(() => loadAll());
+  onMount(() => loadAll(false, true));
 </script>
 
 <svelte:head>
@@ -320,7 +348,6 @@
   <BuildManager
     {builds}
     {currentUser}
-    isAdmin={appState.role === "admin"}
     {resume}
     loading={loadState === "loading"}
     failed={loadState === "error"}
@@ -348,6 +375,12 @@
 />
 
 <NewBuildDialog bind:open={isNewBuildOpen} oncreated={() => loadAll(true)} />
+
+<SaveAsTemplateDialog
+  bind:open={isTemplateOpen}
+  source={templateSource}
+  onsaved={(name) => notify(`Saved “${name}” as a template.`)}
+/>
 
 <Dialog
   title="Delete this build?"

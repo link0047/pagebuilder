@@ -2,6 +2,7 @@ import { query, command } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { sql } from "#lib/server/database/index.js";
 import { uploadToCloudinary } from "#lib/server/cloudinary.js";
+import { InvalidImageError, readRasterDataUrl, sniffRasterType } from "#lib/server/image-upload.ts";
 import { requireAuth, requireCan, canChangeStatus } from "#lib/server/session.js";
 import { withErrors } from "#lib/server/errors.js";
 import {
@@ -339,6 +340,35 @@ export const setBuildArchived = command(setBuildArchivedSchema, async ({ id, arc
   });
 });
 
+/**
+ * Gives a copied build its own screenshot. The copy starts with the original's picture, which is a file stored
+ * under the original's id: left alone, the copy would show whatever the original's screenshot becomes the next
+ * time the original is edited, and its own screenshot would be saved over nothing it can be told apart from.
+ *
+ * Best effort. Anything that goes wrong (not one of our pictures, a failed download, bytes that are not an image)
+ * returns null and the copy keeps the original's URL until it takes a screenshot of its own.
+ */
+async function copyThumbnail(url: string | null, newId: string): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    // Only our own picture host. The URL comes from the database, but a fetch from the server is not made to anywhere else.
+    if (parsed.protocol !== "https:" || !parsed.hostname.endsWith(".cloudinary.com")) return null;
+
+    const response = await fetch(parsed);
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > MAX_THUMBNAIL_BYTES) return null;
+    const type = sniffRasterType(bytes);
+    if (!type) return null;
+
+    return await uploadToCloudinary(new Blob([bytes], { type }), `builds/${newId}`);
+  } catch (failure) {
+    console.error("Failed to copy the thumbnail of a duplicated build", failure);
+    return null;
+  }
+}
+
 export const duplicateBuild = command(duplicateBuildSchema, async ({ id }) => {
   const user = requireCan("edit");
   return withErrors("Failed to duplicate build", async () => {
@@ -361,20 +391,39 @@ export const duplicateBuild = command(duplicateBuildSchema, async ({ id }) => {
         ${user.id},
         ${user.id}
       )
-      RETURNING id, name
+      RETURNING id, name, version
     `;
     await syncUsages(row.id, build.content);
-    return row as { id: string; name: string };
+
+    // The copy is created by whoever copied it (created_by and updated_by above), and its history says so:
+    // it starts with a Created entry from them, as a new build does, not with the next person who edits it.
+    await recordVersion({ buildId: row.id, version: row.version, kind: "created", userId: user.id, status: "Draft", content: build.content });
+
+    // Its own screenshot, so it is not tied to the original's.
+    const thumbnailUrl = await copyThumbnail(build.thumbnail_url, row.id);
+    if (thumbnailUrl) await sql`UPDATE builds SET thumbnail_url = ${thumbnailUrl} WHERE id = ${row.id}`;
+
+    return { id: row.id, name: row.name } as { id: string; name: string };
   });
 });
+
+// The most a thumbnail may be once decoded. The base64 text is a third longer, see MAX_THUMBNAIL_BASE64_LENGTH.
+const MAX_THUMBNAIL_BYTES = 1_500_000;
 
 export const uploadThumbnail = command(
   uploadThumbnailSchema,
   async ({ base64, buildId, folder }) => {
     // This had no sign-in check before. Saving a thumbnail goes with editing a build.
     requireCan("edit");
-    const response = await fetch(base64);
-    const blob = await response.blob();
+    // The bytes are checked here, not just the data URL header. See image-upload.ts.
+    let blob: Blob;
+    try {
+      ({ blob } = readRasterDataUrl(base64, { maxBytes: MAX_THUMBNAIL_BYTES }));
+    } catch (failure) {
+      if (failure instanceof InvalidImageError) error(400, failure.message);
+      throw failure;
+    }
+    // folder is one of a fixed list (see uploadThumbnailSchema), so it can't point at someone else's files.
     const publicId = `${folder}/${buildId}`;
     const url = await uploadToCloudinary(blob, publicId);
     return { url };

@@ -33,6 +33,10 @@
   };
 
   type TextAlignment = "left" | "center" | "right";
+  type Shape = "squared" | "rounded" | "curved";
+
+  /** Corner radius for each shape. "rounded" is 1rem, what the card had before it had a shape. */
+  const SHAPE_RADIUS: Record<Shape, string> = { squared: ".25rem", rounded: "1rem", curved: "1.5rem" };
   type AlignmentResult = { align: string; justify: string };
 
   export type Props = Omit<HTMLAttributes<HTMLDivElement>, "hidden"> & {
@@ -46,6 +50,7 @@
     href?: string;
     alt?: string;
     textAlignment?: TextAlignment;
+    shape?: Shape;
     backgroundColor?: string;
     textColor?: string;
     hidden?: { desktop: boolean; tablet: boolean; mobile: boolean };
@@ -64,6 +69,7 @@
     href,
     alt = "",
     textAlignment = "center",
+    shape = "rounded",
     backgroundColor = "#fff",
     textColor = "#212121",
     hidden = { desktop: false, tablet: false, mobile: false },
@@ -134,6 +140,8 @@
   });
 
   const tag = $derived(href ? "a" : "div");
+  // A value the editor doesn't offer falls back to rounded, the look before shapes
+  const radius = $derived(SHAPE_RADIUS[shape] ?? SHAPE_RADIUS.rounded);
 </script>
 
 <div
@@ -146,6 +154,7 @@
   style:--spn-ui-editoralcard-row-m={resolvedSpanRow.mobile}
   style:--spn-ui-editoralcard-row-t={resolvedSpanRow.tablet}
   style:--spn-ui-editoralcard-row-d={resolvedSpanRow.desktop}
+  style:--spn-ui-editoralcard-radius={radius}
   style:--spn-ui-editoralcard-background={backgroundColor}
   style:--spn-ui-editoralcard-color={textColor}
   style:--spn-ui-editoralcard-display-m={hidden.mobile ? "none" : "block"}
@@ -218,6 +227,7 @@
     --spn-ui-editoralcard-display-d: block;
     --spn-ui-editoralcard-background: #fff;
     --spn-ui-editoralcard-color: #212121;
+    --spn-ui-editoralcard-radius: 1rem;
     --spn-ui-editoralcard-column-m: span 6;
     --spn-ui-editoralcard-column-t: span 4;
     --spn-ui-editoralcard-column-d: span 3;
@@ -247,7 +257,7 @@
     font-family: var(--spn-ui-editoralcard-font-family);
     grid-column: var(--spn-ui-editoralcard-column-m);
     grid-row: var(--spn-ui-editoralcard-row-m);
-    border-radius: 1rem;
+    border-radius: var(--spn-ui-editoralcard-radius);
     overflow: hidden;
     height: fit-content;
     display: var(--spn-ui-editoralcard-display-m);

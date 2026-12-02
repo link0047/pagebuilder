@@ -77,7 +77,15 @@
 
   function handleInput(event: InputEvent<Event>): void {
     const input = event.currentTarget;
-    value = type === "number" ? (input.value === "" ? undefined : input.valueAsNumber) : input.value;
+    if (type === "number") {
+      const next = input.value === "" ? undefined : input.valueAsNumber;
+      // Half-typed text such as "9." (or "9.0", on the way to "9.05") is the same number as 9. Assigning it
+      // again would put "9" back into the box and drop the point, so a price could only be typed as a whole number.
+      const held = value === undefined || value === "" ? undefined : Number(value);
+      if (next !== held) value = next;
+    } else {
+      value = input.value;
+    }
     oninput?.(event);
   }
 

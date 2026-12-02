@@ -10,9 +10,12 @@
   import Button from "#lib/components/wcag-ui/Button.svelte";
   import Icon from "#lib/components/wcag-ui/Icon.svelte";
   import AddChildMenu from "#lib/components/app/AddChildMenu.svelte";
+  import SectionMenu from "#lib/components/app/SectionMenu.svelte";
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
   import { childConfigs, componentIcons, componentRegistry, type ChildOption } from "#lib/components/app/component-registry.ts";
+  import { draggable, type DraggableOptions } from "#lib/components/wcag-ui/attachments/draggable.ts";
   import debounce from "#lib/utils/debounced.js";
+  import { withBrandDefaults } from "#lib/components/app/brand-defaults.ts";
 
   export type Props = {
     pageTree?: PageTreeNode;
@@ -37,17 +40,7 @@
     pageTree?.type === "component" && pageTree.name in componentRegistry
   );
 
-  let siblingCount = $derived((() => {
-    if (path.length === 0) return 0;
-    const parentPath = path.slice(0, -1);
-    const parent = appState.getNodeAtPath(parentPath);
-    return parent?.children?.length ?? 0;
-  })());
-
   const isHovered = $derived(appState.hoveredComponentPath?.join(",") === path.join(","));
-  let currentIndex = $derived(path[path.length - 1] ?? 0);
-  let canMoveUp = $derived(path.length > 0 && currentIndex > 0);
-  let canMoveDown = $derived(path.length > 0 && currentIndex < siblingCount - 1);
 
   const debouncedHover = debounce((path: string) => {
     sendToPreview("preview-scroll-to", { path });
@@ -68,12 +61,6 @@
     if (!appState.isReadOnly) sendToPreview("preview-hover", { path: null });
   }
 
-  function deleteComponent() {
-    if (path.length > 0) {
-      appState.removeComponent(path);
-    }
-  }
-
   function editProperties() {
     if (path.length === 0) return;
 
@@ -87,37 +74,51 @@
     sendToPreview("preview-select", { path: path.join(",") });
   }
 
-  function moveUp(event: MouseEvent) {
-    event.stopPropagation();
-    if (canMoveUp) appState.moveComponent(path, "up");
-  }
-
-  function moveDown(event: MouseEvent) {
-    event.stopPropagation();
-    if (canMoveDown) appState.moveComponent(path, "down");
-  }
+  // Rows are dragged by their grip, or moved with Alt + arrow keys, among their siblings at any depth. The page tree
+  // is what changes, and the keyed {#each} below moves the rows, so the attachment leaves the DOM alone.
+  const dragOptions: DraggableOptions = {
+    itemSelector: "[data-tree-item-path]",
+    handle: "[data-page-structure-drag-handle]",
+    axis: "y",
+    moveElements: false,
+    disabled: () => appState.isReadOnly,
+    label: (item) => item.querySelector(".app-page-structure-item__label")?.textContent?.trim() || "Section",
+    onReorder: ({ from, to, item }) => {
+      const itemPath = item.dataset.treeItemPath?.split(",").map(Number);
+      if (!itemPath || itemPath.some(Number.isNaN)) return;
+      // from and to count the rows on screen. The page tree's own index moves by the same distance.
+      appState.reorderComponent(itemPath, itemPath[itemPath.length - 1] + (to - from));
+    },
+  };
 
   function addChild(option: ChildOption) {
     if (!childConfig || pageTree?.type !== "component") return;
 
     appState.insertComponent(
-      {
-        type: "component",
-        name: option.childName,
-        props: option.defaultProps,
-        data: {},
-        meta: {
-          locked: false,
-          hidden: false,
-          label: option.defaultMeta.label ?? option.childName,
-          ...option.defaultMeta,
+      withBrandDefaults(
+        {
+          type: "component",
+          name: option.childName,
+          props: option.defaultProps,
+          data: {},
+          meta: {
+            locked: false,
+            hidden: false,
+            label: option.defaultMeta.label ?? option.childName,
+            ...option.defaultMeta,
+          },
+          children: option.defaultChildren,
         },
-        children: option.defaultChildren,
-      },
+        appState.brand
+      ),
       path
     );
   }
 </script>
+
+{#snippet sectionMenu(anchor: HTMLElement)}
+  <SectionMenu {anchor} {path} />
+{/snippet}
 
 {#snippet addAction(label: string, onclick: () => void)}
   <TreeItem>
@@ -146,6 +147,7 @@
 {/snippet}
 
 {#if pageTree?.type === "root" && pageTree.children.length > 0}
+  <div {@attach draggable(dragOptions)}>
   <Tree>
     {#if !viewOnly}
     <TreeItem>
@@ -189,6 +191,7 @@
       <PageStructure pageTree={child} path={[...path, index]} />
     {/each}
   </Tree>
+  </div>
 {/if}
 
 {#if pageTree?.type === "component" && isKnownComponent}
@@ -205,11 +208,8 @@
         label={pageTree.meta.label}
         icon={componentIcons[pageTree.name]}
         onclick={editProperties}
-        canMoveUp={!viewOnly && canMoveUp}
-        canMoveDown={!viewOnly && canMoveDown}
-        onMoveUp={moveUp}
-        onMoveDown={moveDown}
-        onDelete={viewOnly ? undefined : deleteComponent}
+        draggable={!viewOnly}
+        menu={viewOnly ? undefined : sectionMenu}
       />
     {/snippet}
 

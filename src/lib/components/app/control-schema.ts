@@ -22,7 +22,6 @@ export type ControlSchema = {
     | "number"
     | "colorpicker"
     | "swatches"          // SwatchGroup: round color swatches, one per entry in `swatches`. Stores the entry's `value`.
-    | "checkbox"
     | "switch"            // SwitchField: an on/off toggle with a label and description
     | "select"
     | "segmentedbutton"
@@ -45,6 +44,7 @@ export type ControlSchema = {
     | "layout-picker"     // LayoutPicker: tiles that draw each arrangement (image left, above, behind text...). `options` lists them.
     | "stepper"           // NumericStepperField: a number with - and + buttons. min, max, step; stores a number.
     | "divider"           // Separator: a hairline that splits one group of controls from the next. `label` adds a chip ("All sizes").
+    | "apply-shapes"      // ApplyShapes: Page settings only. Sets the corner shape of every card, or every button, on the page.
     | "rich-text"         // RichTextEditor: paragraphs, bold, italic, links and lists. Stores clean HTML (see rich-text.ts).
     | "array-field";      // ArrayField: repeatable sub-form
   property?: string;
@@ -61,12 +61,6 @@ export type ControlSchema = {
    * visible). Used while this one is unset; `defaultValue` is the fallback when the other is unset too.
    */
   floorOf?: string;
-  /**
-   * Render the label for assistive tech only. The label is still required —
-   * this hides it visually, it doesn't remove it. Use where surrounding
-   * context already names the field.
-   */
-  hideLabel?: boolean;
   /** segmentedbutton: "select" shows the same options as a dropdown, for long labels or more than four options. Inheriting from another device works the same. */
   showAs?: "select";
   /** rich-text: false hides the Link button and shows links in the text as plain text. For blocks that have a link of their own. */
@@ -83,8 +77,6 @@ export type ControlSchema = {
   art?: "spacing" | "edges";
   /** preset-tiles: more properties that receive the same value, and that must all match for a tile to be selected. */
   alsoWrite?: string[];
-  /** size-chips: the label of the chip that clears the value. Defaults to Default. */
-  clearLabel?: string;
   /** disclosure: the line shown beside the label while closed. `get` reads a property path. */
   summary?: (get: (path: string) => any) => string;
   /** disclosure: shows `note` at the top of the open body while this returns true. */

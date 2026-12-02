@@ -23,10 +23,8 @@
   import Select from "#lib/components/wcag-ui/Select.svelte";
   import Group from "#lib/components/wcag-ui/Group.svelte";
   import Note from "#lib/components/wcag-ui/Note.svelte";
-  import Checkbox from "#lib/components/wcag-ui/Checkbox.svelte";
   import InlineEditButton from "./InlineEditButton.svelte";
-  import AppMenu from "./AppMenu.svelte";
-  import MenuItem from "#lib/components/wcag-ui/MenuItem.svelte";
+  import SectionMenu from "./SectionMenu.svelte";
   import SpacingField from "./SpacingField.svelte";
   import LinkField from "./LinkField.svelte";
   import ImageUrlField from "./ImageUrlField.svelte";
@@ -44,6 +42,7 @@
   import PresetTiles from "./PresetTiles.svelte";
   import SizeChips from "./SizeChips.svelte";
   import Disclosure from "./Disclosure.svelte";
+  import ApplyShapes from "./ApplyShapes.svelte";
   import { matchPreset } from "./page-spacing";
   import LayoutPicker from "./LayoutPicker.svelte";
   import AnchorPicker, { ANCHORS, type Anchor } from "./AnchorPicker.svelte";
@@ -75,9 +74,9 @@
 
   const SIMPLE_CONTROLS = [
     "segmentedbutton", "textfield", "textarea", "select",
-    "colorpicker", "swatches", "hint", "number", "checkbox", "switch",
+    "colorpicker", "swatches", "hint", "number", "switch",
     "spacing-field", "link-field", "image-url-field", "slider",
-    "group", "labelled-card", "tabs", "device-layout", "device-segmented", "device-position", "anchor-picker", "layout-picker", "presets", "preset-tiles", "size-chips", "disclosure", "divider", "stepper", "rich-text",
+    "group", "labelled-card", "tabs", "device-layout", "device-segmented", "device-position", "anchor-picker", "layout-picker", "presets", "preset-tiles", "size-chips", "disclosure", "divider", "stepper", "rich-text", "apply-shapes",
   ];
 
   function isValidComponentName(name: string): name is ComponentName {
@@ -208,16 +207,17 @@
     return prop ? `${base}.${index}.${prop}` : `${base}.${index}`;
   }
 
-  function handleDelete() {
-    if (appState.selectedComponentPath) {
-      appState.removeComponent(appState.selectedComponentPath);
-      appState.deselectComponent();
-    }
-  }
-
-  function handleDuplicate() {
-    appState.duplicateComponent();
-  }
+  // The Page structure menu asks for a rename too. It selects the section, which opens this panel, and the
+  // field starts once the panel has had its turn at focus.
+  let seenRenameRequest = appState.renameRequest;
+  $effect(() => {
+    const request = appState.renameRequest;
+    if (request === seenRenameRequest) return;
+    seenRenameRequest = request;
+    tick().then(() => {
+      if (appState.selectedComponent) editMode = true;
+    });
+  });
 
   $effect(() => {
     if (ref) ref.inert = !isOpen;
@@ -410,11 +410,13 @@
       chips={control.presets ?? []}
       value={getValue(prop)}
       legacyTokens={control.legacyTokens}
-      clearLabel={control.clearLabel}
       disabled={appState.isReadOnly}
       onpick={(next) => setValue(prop, next)}
       onclear={() => appState.removeProperty(address(prop))}
     />
+
+  {:else if control.type === "apply-shapes"}
+    <ApplyShapes />
 
   {:else if control.type === "disclosure"}
     <Disclosure
@@ -502,7 +504,6 @@
     {#snippet badgeChip()}<Chip size="xs">{control.badge}</Chip>{/snippet}
     <Textfield
       label={control.label || ""}
-      hideLabel={control.hideLabel}
       placeholder={control.placeholder}
       description={control.description}
       labelTrailing={control.badge ? badgeChip : undefined}
@@ -537,7 +538,6 @@
     {@const stored = getValue(prop as string)}
     <RichTextEditor
       label={control.label ?? ""}
-      hideLabel={control.hideLabel}
       description={control.description}
       placeholder={control.placeholder}
       disabled={appState.isReadOnly}
@@ -587,14 +587,6 @@
         <Swatch value={swatch.value} color={swatch.color} label={swatch.label} />
       {/each}
     </SwatchGroup>
-
-  {:else if control.type === "checkbox"}
-    <Checkbox
-      checked={getValue(prop as string) ?? control.defaultValue ?? false}
-      onchange={(event: Event) => prop && setValue(prop, (event.target as HTMLInputElement).checked)}
-    >
-      {control.label}
-    </Checkbox>
 
   {:else if control.type === "switch"}
     {@const own = getValue(prop as string)}
@@ -880,20 +872,13 @@
 </div>
 
 {#if selectedComponent}
-  <AppMenu anchor={optionsButtonRef} placement="bottom-end">
-    <MenuItem onclick={() => editMode = true}>
-      {#snippet leading()}<Icon size={16}><use href="#pencil-outline" /></Icon>{/snippet}
-      Rename
-    </MenuItem>
-    <MenuItem onclick={handleDuplicate}>
-      {#snippet leading()}<Icon size={16}><use href="#duplicate" /></Icon>{/snippet}
-      Duplicate
-    </MenuItem>
-    <MenuItem onclick={handleDelete}>
-      {#snippet leading()}<Icon size={16}><use href="#delete" /></Icon>{/snippet}
-      Delete
-    </MenuItem>
-  </AppMenu>
+  {#if appState.selectedComponentPath}
+    <SectionMenu
+      anchor={optionsButtonRef}
+      path={appState.selectedComponentPath}
+      onrename={() => (editMode = true)}
+    />
+  {/if}
 {/if}
 
 <style>

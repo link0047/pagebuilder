@@ -4,7 +4,7 @@
 export const ROLES = ["viewer", "editor", "reviewer", "lead", "admin"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const CAPABILITIES = ["view", "comment", "edit", "sendForReview", "approve", "manageUsers"] as const;
+export const CAPABILITIES = ["view", "comment", "edit", "sendForReview", "approve", "manageTemplates", "manageUsers"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -19,17 +19,18 @@ export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   viewer: "Can look at builds and leave comments. For stakeholders who don't build.",
   editor: "Builds pages and sends them for review. Can't approve.",
   reviewer: "Reviews builds, comments and approves. Can't edit.",
-  lead: "Builds pages and approves them.",
-  admin: "Everything a Lead can do, and manages users and roles.",
+  lead: "Builds pages, approves them, and manages page templates.",
+  admin: "Everything a Lead can do, plus changing any template, and managing users and roles.",
 };
 
-// "edit" is create, edit and duplicate.
+// "edit" is create, edit and duplicate. "manageTemplates" is saving a build as a template and changing or deleting
+// templates: a template starts every new build of its brand, so it is for the people who approve pages.
 export const ROLE_CAPABILITIES: Record<Role, readonly Capability[]> = {
   viewer: ["view", "comment"],
   editor: ["view", "comment", "edit", "sendForReview"],
   reviewer: ["view", "comment", "approve"],
-  lead: ["view", "comment", "edit", "sendForReview", "approve"],
-  admin: ["view", "comment", "edit", "sendForReview", "approve", "manageUsers"],
+  lead: ["view", "comment", "edit", "sendForReview", "approve", "manageTemplates"],
+  admin: ["view", "comment", "edit", "sendForReview", "approve", "manageTemplates", "manageUsers"],
 };
 
 /** Anything that isn't a known role is a Viewer, so a missing or misspelled role never grants access. */

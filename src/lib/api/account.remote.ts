@@ -2,6 +2,7 @@ import { command, form, getRequestEvent, query } from "$app/server";
 import { auth } from "#lib/server/auth.js";
 import { requireAuth } from "#lib/server/session.js";
 import { uploadToCloudinary } from "#lib/server/cloudinary.js";
+import { InvalidImageError, readRasterDataUrl } from "#lib/server/image-upload.ts";
 import { sql } from "#lib/server/database/index.js";
 import { ACTIVITY_DAYS, recordActivity } from "#lib/server/activity.js";
 import {
@@ -62,29 +63,23 @@ export const changePassword = form(changePasswordSchema, async (data): Promise<A
   }
 });
 
-// The first bytes of a real PNG, JPEG or WebP file. The data URL header is only a claim, so this checks the file itself.
-function looksLikeRaster(bytes: Uint8Array): boolean {
-  const startsWith = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
-  const png = startsWith(0x89, 0x50, 0x4e, 0x47);
-  const jpeg = startsWith(0xff, 0xd8, 0xff);
-  const webp = startsWith(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
-  return png || jpeg || webp;
-}
+// The most a photo may be once decoded. The page shrinks it to a 512 px square first, so a real one is far under this.
+const MAX_AVATAR_BYTES = 300_000;
 
 export const uploadAvatar = command(uploadAvatarSchema, async ({ base64 }): Promise<AccountResult> => {
   const user = requireAuth();
   const { request } = getRequestEvent();
 
   try {
-    const blob = await (await fetch(base64)).blob();
-    const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-    if (!looksLikeRaster(head)) return { ok: false, error: "Use a PNG, JPEG or WebP photo." };
+    // The bytes are checked here, not just the data URL header. See image-upload.ts.
+    const { blob } = readRasterDataUrl(base64, { maxBytes: MAX_AVATAR_BYTES });
 
     // One photo per person: a new upload replaces the old one under the same name.
     const url = await uploadToCloudinary(blob, `avatars/${user.id}`);
     await auth.api.updateUser({ body: { image: url }, headers: request.headers });
     return { ok: true, image: url };
   } catch (error) {
+    if (error instanceof InvalidImageError) return { ok: false, error: error.message };
     console.error("Failed to upload profile photo", error);
     return { ok: false, error: "Couldn't save your photo. Try again." };
   }
