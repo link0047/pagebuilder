@@ -13,6 +13,9 @@ export const toBlob = (canvas: HTMLCanvasElement): Promise<Blob> =>
     )
   );
 
+// An attribute name that is safe to write as XML: no colons (a prefix would have to be declared) and nothing else odd.
+const XML_ATTRIBUTE_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+
 function greyImage(width: number, height: number): string {
   const placeholder = document.createElement("canvas");
   placeholder.width = width;
@@ -88,6 +91,15 @@ export async function capture(element: HTMLElement): Promise<CaptureResult> {
       base.href = window.location.origin;
       const head = iframeClone.querySelector("head");
       if (head) head.insertBefore(base, head.firstChild);
+
+      // Browser extensions and page tools add attributes to the page that HTML allows but XML doesn't (a name like
+      // push::2.57.5::frame-bid, or a prefix that isn't declared). One of them makes the browser refuse the drawing.
+      [iframeClone, ...Array.from(iframeClone.querySelectorAll("*"))].forEach((node) => {
+        Array.from(node.attributes).forEach((attribute) => {
+          if (attribute.namespaceURI) return;
+          if (!XML_ATTRIBUTE_NAME.test(attribute.name)) node.removeAttribute(attribute.name);
+        });
+      });
 
       // Nothing runs inside the drawing, and the app's own scripts only add size and text that has to be valid XML.
       iframeClone.querySelectorAll("script, noscript").forEach((node) => node.remove());
