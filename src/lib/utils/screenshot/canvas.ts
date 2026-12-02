@@ -13,10 +13,25 @@ export const toBlob = (canvas: HTMLCanvasElement): Promise<Blob> =>
     )
   );
 
+function greyImage(width: number, height: number): string {
+  const placeholder = document.createElement("canvas");
+  placeholder.width = width;
+  placeholder.height = height;
+  const pCtx = placeholder.getContext("2d");
+  if (pCtx) {
+    pCtx.fillStyle = "#D3D3D3";
+    pCtx.fillRect(0, 0, width, height);
+  }
+  return placeholder.toDataURL();
+}
+
 async function fetchImageAsBase64(src: string): Promise<string> {
   const proxyUrl = `/api/image-proxy?url=${encodeURIComponent(src)}`;
   const response = await fetch(proxyUrl);
+  // An error page would otherwise be inlined as if it were the picture.
+  if (!response.ok) throw new Error(`Image request failed (${response.status})`);
   const blob = await response.blob();
+  if (!blob.type.startsWith("image/")) throw new Error(`Not an image (${blob.type || "unknown type"})`);
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
@@ -74,6 +89,9 @@ export async function capture(element: HTMLElement): Promise<CaptureResult> {
       const head = iframeClone.querySelector("head");
       if (head) head.insertBefore(base, head.firstChild);
 
+      // Nothing runs inside the drawing, and the app's own scripts only add size and text that has to be valid XML.
+      iframeClone.querySelectorAll("script, noscript").forEach((node) => node.remove());
+
       // replace picture elements with correct desktop source
       const pictures = Array.from(iframeClone.querySelectorAll("picture"));
       pictures.forEach((picture) => {
@@ -103,22 +121,30 @@ export async function capture(element: HTMLElement): Promise<CaptureResult> {
           const base64 = await fetchImageAsBase64(src);
           img.setAttribute("src", base64);
         } catch {
-          const w = parseInt(img.getAttribute("width") ?? "100");
-          const h = parseInt(img.getAttribute("height") ?? "100");
-          const placeholder = document.createElement("canvas");
-          placeholder.width = w;
-          placeholder.height = h;
-          const pCtx = placeholder.getContext("2d");
-          if (pCtx) {
-            pCtx.fillStyle = "#D3D3D3";
-            pCtx.fillRect(0, 0, w, h);
-          }
-          img.setAttribute("src", placeholder.toDataURL());
+          const w = parseInt(img.getAttribute("width") ?? "100") || 100;
+          const h = parseInt(img.getAttribute("height") ?? "100") || 100;
+          img.setAttribute("src", greyImage(w, h));
         }
       }));
 
       const svg = createForeignObjectSVG(contentWidth, contentHeight, 0, 0, iframeClone);
-      const img = await loadSerializedSVG(svg);
+      let img: HTMLImageElement;
+      try {
+        img = await loadSerializedSVG(svg);
+      } catch (error) {
+        // Try once more with grey blocks for the pictures, so a picture still comes out if one of them was the problem.
+        console.warn("Screenshot failed, trying again without images:", error);
+        const grey = greyImage(1, 1);
+        iframeClone.querySelectorAll("img").forEach((node) => {
+          node.removeAttribute("srcset");
+          node.setAttribute("src", grey);
+        });
+        try {
+          img = await loadSerializedSVG(svg);
+        } catch {
+          throw error;
+        }
+      }
       iframeCtx.drawImage(img, 0, 0);
       ctx.drawImage(iframeCanvas, 0, 0);
     }

@@ -24,12 +24,22 @@ export function createForeignObjectSVG(
   return svg;
 }
 
+// Characters XML 1.0 doesn't allow (most control characters). One of them anywhere in the page, such as a stray
+// character pasted into a heading, makes the browser refuse the whole drawing, so they are dropped.
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
 export function loadSerializedSVG(svg: Node): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
+    let markup = new XMLSerializer().serializeToString(svg).replace(XML_INVALID, "");
+    // Lone surrogates are invalid too (toWellFormed is not in every browser yet).
+    const wellFormed = (markup as unknown as { toWellFormed?: () => string }).toWellFormed;
+    if (wellFormed) markup = wellFormed.call(markup);
+
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    // A failed load only gives a bare error event, so say what was being loaded.
+    img.onerror = () => reject(new Error(`The page drawing could not be loaded as an image (${Math.round(markup.length / 1024)} KB)`));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
   });
 }
 
