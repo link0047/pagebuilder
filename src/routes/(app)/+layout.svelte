@@ -56,6 +56,7 @@
   import HandoffRequests from "#lib/components/app/HandoffRequests.svelte";
   import TakeOverDialog from "#lib/components/app/TakeOverDialog.svelte";
   import BuildLostDialog from "#lib/components/app/BuildLostDialog.svelte";
+  import ShareBuildDialog from "#lib/components/app/ShareBuildDialog.svelte";
 
   let { children }: LayoutProps = $props();
 
@@ -77,6 +78,7 @@
   // True from the moment someone chooses to leave until the build has closed, so the buttons can show it is working.
   let exiting = $state(false);
   let settingsOpen = $state(false);
+  let shareOpen = $state(false);
   let historyOpen = $state(false);
   // Save to library: a plain copy of the section, taken when the menu item is chosen.
   let saveSectionOpen = $state(false);
@@ -748,6 +750,10 @@
         return;
       case "duplicate": return void handleDuplicate();
       case "save-as-template": return openSaveAsTemplate();
+      // Share opens the link and its QR code. Copy link stays a one-step copy.
+      case "share":
+        shareOpen = true;
+        return;
       case "copy-link": return void handleCopyLink();
       case "download-html": return void handleDownloadHTML();
       case "exit": return void handleExit();
@@ -1138,6 +1144,8 @@
 />
 
 <CopyCheckDialog bind:open={copyCheckOpen} report={copyCheckReport} oncopy={copyAfterCheck} />
+
+<ShareBuildDialog bind:open={shareOpen} buildId={appState.currentBuildId} buildName={appState.buildName ?? ""} />
 
 <HandoffRequests {handoff} buildName={appState.buildName ?? ""} />
 

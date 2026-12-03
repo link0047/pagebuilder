@@ -4,6 +4,7 @@
 
   /* ── Types ── */
   export type Size = "sm" | "md" | "lg";
+  export type Alignment = "left" | "center" | "right";
   export type CalloutValue = `${number}%` | `${number}% off` | `$${number}` | `$${number}.${number}` | "free" | string;
 
   /**
@@ -26,6 +27,12 @@
     /** Defaults to `--spn-ui-offer-callout-color`. */
     color?: string;
     size?: Size | ResponsiveSize;
+    /**
+     * Where the lines sit relative to each other: the text above, the offer and the fine print. Left, center
+     * and right are each applied as chosen, so left holds even inside a centered container. Unset adds
+     * nothing and the callout follows its container, which is how every callout saved before this looks.
+     */
+    alignment?: Alignment;
     /** Free-form placement over the container, per device. Off unless enabled is true. */
     freeform?: Freeform;
   };
@@ -44,6 +51,9 @@
   /* ── Constants ── */
   const SIZES: readonly Size[] = ["sm", "md", "lg"];
   const DEFAULT_SIZE: Size = "md";
+
+  // The column is as wide as its widest line, so this lines the others up inside it
+  const ITEMS: Record<Alignment, string> = { left: "flex-start", center: "center", right: "flex-end" };
 
   /* ── Helpers ── */
   const isSize = (value: unknown): value is Size =>
@@ -112,6 +122,7 @@
     ariaLabel,
     color,
     size = DEFAULT_SIZE,
+    alignment,
     freeform,
     style,
     class: className,
@@ -120,6 +131,8 @@
 
   const parsed = $derived(parseCalloutValue(value));
   const sizes = $derived(resolveSizes(size));
+  // An unset or unknown value adds nothing
+  const aligned = $derived(alignment === "left" || alignment === "center" || alignment === "right" ? alignment : undefined);
   const placement = $derived(freeformVars(freeform).join("; "));
   const spoken = $derived(ariaLabel?.trim() || spokenOffer({ heading, prefix, value, legalText }));
 </script>
@@ -134,6 +147,8 @@
   style:--spn-ui-offer-callout-display-size-m={sizeToken(sizes.mobile)}
   style:--spn-ui-offer-callout-display-size-t={sizeToken(sizes.tablet)}
   style:--spn-ui-offer-callout-display-size-d={sizeToken(sizes.desktop)}
+  style:text-align={aligned}
+  style:align-items={aligned && ITEMS[aligned]}
   style={[style, placement].filter(Boolean).join("; ") || undefined}
   {...restProps}
 >

@@ -215,7 +215,7 @@ export type SectionSchema = {
     | "image" | "video" | "styling" | "content"
     | "layout" | "text" | "content-positioning"
     | "heading" | "spacing" | "size" | "position" | "appearance" | "advanced"
-    | "carousel" | "arrows" | "dots" | "autoplay" | "cta";
+    | "carousel" | "arrows" | "dots" | "autoplay" | "cta" | "badge";
   collapsed?: boolean;
   /** A short line under the title while the section is closed, worked out from the current values. `get` reads a property path. */
   summary?: (get: (path: string) => any) => string;

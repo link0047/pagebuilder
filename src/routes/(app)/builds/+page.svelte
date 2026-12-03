@@ -21,10 +21,9 @@
   import BuildSettingsSheet from "#lib/components/app/BuildSettingsSheet.svelte";
   import NewBuildDialog from "#lib/components/app/NewBuildDialog.svelte";
   import SaveAsTemplateDialog, { type TemplateSource } from "#lib/components/app/library/SaveAsTemplateDialog.svelte";
-  import { copyToClipboard } from "#lib/utils/clipboard.ts";
-  import { attempt } from "#lib/utils/attempt.ts";
   import Banner from "#lib/components/wcag-ui/Banner.svelte";
   import Button from "#lib/components/wcag-ui/Button.svelte";
+  import ShareBuildDialog from "#lib/components/app/ShareBuildDialog.svelte";
   import Dialog from "#lib/components/wcag-ui/Dialog.svelte";
 
   const appState = getAppState();
@@ -206,6 +205,9 @@
   let isTemplateOpen = $state(false);
   let templateSource = $state.raw<TemplateSource | null>(null);
   let isDeleteOpen = $state(false);
+  // Share: the link and its QR code.
+  let shareRow = $state<BuildListItem | null>(null);
+  let isShareOpen = $state(false);
   let isDeleting = $state(false);
   // Why the last delete failed, shown inside the dialog so it can't be missed.
   let deleteError = $state("");
@@ -293,11 +295,10 @@
         break;
       }
 
-      case "share": {
-        const [error, ok] = await attempt(copyToClipboard(`${window.location.origin}/preview/${row.id}`));
-        notify(error || !ok ? "Couldn't copy the link." : "Link copied to clipboard");
+      case "share":
+        shareRow = row;
+        isShareOpen = true;
         break;
-      }
 
       case "archive":
       case "restore": {
@@ -440,6 +441,8 @@
   source={templateSource}
   onsaved={(name) => notify(`Saved “${name}” as a template.`)}
 />
+
+<ShareBuildDialog bind:open={isShareOpen} buildId={shareRow?.id ?? null} buildName={shareRow?.name ?? ""} />
 
 <!-- Someone who can't delete this build is told why, in place of the question. -->
 <Dialog

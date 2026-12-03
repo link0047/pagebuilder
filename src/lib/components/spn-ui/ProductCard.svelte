@@ -29,7 +29,7 @@
 
   /** Card corners and the corners of its image, which sits inside the padding. "rounded" is the look before shapes. */
   const SHAPE_RADIUS: Record<Shape, { card: string; media: string }> = {
-    squared: { card: ".25rem", media: ".125rem" },
+    squared: { card: "0", media: "0" },
     rounded: { card: ".5rem", media: ".25rem" },
     curved: { card: "1rem", media: ".5rem" },
   };

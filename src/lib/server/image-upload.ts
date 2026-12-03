@@ -66,7 +66,7 @@ export function readRasterDataUrl(dataUrl: string, options: { maxBytes: number }
   // The decoded size is known from the text before anything is decoded, so a huge upload is refused cheaply.
   if ((encoded.length * 3) / 4 > options.maxBytes + 3) throw new InvalidImageError("That image is too large.");
 
-  let bytes: Uint8Array;
+  let bytes: Uint8Array<ArrayBuffer>;
   try {
     bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
   } catch {

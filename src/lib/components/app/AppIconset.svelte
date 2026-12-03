@@ -196,7 +196,7 @@
     <rect x="3" y="8" width="18" height="8" rx="4"/><path d="M8 12h8"/>
   </symbol>
   <symbol id="badge" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M3 12V4h8l10 10-8 8L3 12z"/>
+    <circle cx="12" cy="9" r="6"/><path d="M8.6 13.8 7 21l5-3 5 3-1.6-7.2"/>
   </symbol>
   <symbol id="plus" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12 5v14M5 12h14"/>

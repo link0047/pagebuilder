@@ -36,7 +36,7 @@
   type Shape = "squared" | "rounded" | "curved";
 
   /** Corner radius for each shape. "rounded" is 1rem, what the card had before it had a shape. */
-  const SHAPE_RADIUS: Record<Shape, string> = { squared: ".25rem", rounded: "1rem", curved: "1.5rem" };
+  const SHAPE_RADIUS: Record<Shape, string> = { squared: "0", rounded: "1rem", curved: "1.5rem" };
   type AlignmentResult = { align: string; justify: string };
 
   export type Props = Omit<HTMLAttributes<HTMLDivElement>, "hidden"> & {

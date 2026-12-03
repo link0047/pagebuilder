@@ -165,10 +165,10 @@
   function choose(id: string | null) {
     if (id === selectedId) return;
     selectedId = id;
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (id) url.searchParams.set("id", id);
     else url.searchParams.delete("id");
-    goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    goto(url, { replace: true, reset: false });
   }
 
   async function loadDetail(id: string | null, silent = false) {

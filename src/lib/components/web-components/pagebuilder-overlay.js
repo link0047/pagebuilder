@@ -15,6 +15,11 @@ const MOVE_MESSAGE_INTERVAL = 120;
 
 const DEVICE_SUFFIX = { mobile: "m", tablet: "t", desktop: "d" };
 
+/**
+ * @typedef {{ pointerId: number, path: string, free: HTMLElement, suffix: string, startX: number, startY: number,
+ *   x: number | null, y: number | null, freeX: number, freeY: number, started: boolean }} Drag
+ */
+
 const clamp = (/** @type {number} */ value) => Math.min(100, Math.max(0, value));
 const round = (/** @type {number} */ value) => Math.round(value * 10) / 10;
 
@@ -267,9 +272,9 @@ class PageBuilderOverlay extends HTMLElement {
   #label = null;
   /**
    * A drag of the name tag, or null. `x` and `y` are where the item was, as a percentage of the free space
-   * in its container; `freeX` and `freeY` are that free space in px (container minus item).
-   * @type {{ pointerId: number, path: string, startX: number, startY: number, x: number | null, y: number | null,
-   *   freeX: number, freeY: number, started: boolean } | null}
+   * in its container; `freeX` and `freeY` are that free space in px (container minus item). `free` is the
+   * item being dragged and `suffix` is the device letter its position variables end with.
+   * @type {Drag | null}
    */
   #drag = null;
   /** @type {{ x: number | null, y: number | null, start: boolean } | null} */
@@ -579,7 +584,7 @@ class PageBuilderOverlay extends HTMLElement {
    * so there is no render of the page. The editor's copy of the page catches up from the messages.
    * A CTA link keeps its own variable names; everything else shares the free-form ones.
    */
-  #moveItem(drag, /** @type {{ x: number | null, y: number | null }} */ move) {
+  #moveItem(/** @type {Drag} */ drag, /** @type {{ x: number | null, y: number | null }} */ move) {
     const [x, y] = drag.free.classList.contains("spn-ui-cta-link--free")
       ? ["--spn-ui-cta-link-fx-", "--spn-ui-cta-link-fy-"]
       : ["--spn-ui-freeform-x-", "--spn-ui-freeform-y-"];

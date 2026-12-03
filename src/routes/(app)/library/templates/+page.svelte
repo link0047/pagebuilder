@@ -129,10 +129,10 @@
   function choose(id: string | null) {
     if (id === selectedId) return;
     selectedId = id;
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     if (id) url.searchParams.set("id", id);
     else url.searchParams.delete("id");
-    goto(url, { replaceState: true, keepFocus: true, noScroll: true });
+    goto(url, { replace: true, reset: false });
   }
 
   // Keep the chosen one while it is still listed. Otherwise the first one is chosen, which is Blank until a search hides it.

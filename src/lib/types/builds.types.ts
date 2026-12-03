@@ -71,6 +71,8 @@ export type BuildListItem = {
   archived_at: string | null;
   deleted_at: string | null;
   is_template: boolean;
+  /** Who made it. Null once that person's account has been deleted. */
+  created_by: string | null;
 };
 
 export type BuildResult = BuildListItem & {

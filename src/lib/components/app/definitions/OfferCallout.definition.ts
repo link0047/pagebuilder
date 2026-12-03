@@ -73,6 +73,14 @@ export const offerCallout = defineComponent({
             label: "Color",
             property: "props.color",
             defaultValue: "#212121"
+          },
+          {
+            // Lines the text above, the offer and the fine print up with each other
+            type: "segmentedbutton",
+            label: "Alignment",
+            property: "props.alignment",
+            options: ["left", "center", "right"],
+            defaultValue: "left"
           }
         ]
       },
