@@ -15,6 +15,9 @@ export type { ComponentName } from "./definitions";
 
 type SectionSchemaMap = Record<PageSection, ComponentSchema>;
 
+// The page's own settings only apply while the sections sit in a page
+const WRAPPED = { property: "wrapper", in: ["true"], default: true };
+
 export const sectionSchemas: SectionSchemaMap = {
   page: {
     sections: [
@@ -23,9 +26,17 @@ export const sectionSchemas: SectionSchemaMap = {
         icon: "layout",
         controls: [
           {
+            type: "switch",
+            label: "Wrap in a page",
+            property: "wrapper",
+            defaultValue: true,
+            description: "Off gives just the sections, so the HTML can go into a page that already exists. The settings below are for the page."
+          },
+          {
             type: "preset-tiles",
             label: "Space between sections",
             property: "spacing",
+            showWhen: WRAPPED,
             art: "spacing",
             defaultValue: DEFAULT_SPACING,
             presets: SPACING_PRESETS,
@@ -35,6 +46,7 @@ export const sectionSchemas: SectionSchemaMap = {
             type: "preset-tiles",
             label: "Page edges",
             property: "padding.block",
+            showWhen: WRAPPED,
             alsoWrite: ["padding.inline"],
             art: "edges",
             defaultValue: DEFAULT_EDGE,
@@ -43,6 +55,7 @@ export const sectionSchemas: SectionSchemaMap = {
           {
             type: "disclosure",
             label: "Advanced",
+            showWhen: WRAPPED,
             summary: pageSummary,
             noteWhen: pageHasExactValues,
             note: "Exact values are set, so no preset is selected. Use a preset to go back.",
@@ -69,6 +82,7 @@ export const sectionSchemas: SectionSchemaMap = {
             type: "colorpicker",
             label: "Background Color",
             property: "background",
+            showWhen: WRAPPED,
             defaultValue: "#FFFFFF"
           }
         ]

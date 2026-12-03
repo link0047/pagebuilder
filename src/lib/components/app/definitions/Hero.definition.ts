@@ -61,7 +61,7 @@ export const hero = defineComponent({
                     label: "Video URL",
                     property: "props.config.mobile.video.src",
                     placeholder: "https://example.com/mobile.mp4",
-                    description: "MP4 or WebM.",
+                    description: "MP4 or WebM. Empty uses the Tablet video, or the Desktop one.",
                     showWhen: VIDEO
                   },
                   {
@@ -97,7 +97,7 @@ export const hero = defineComponent({
                     label: "Video URL",
                     property: "props.config.tablet.video.src",
                     placeholder: "https://example.com/tablet.mp4",
-                    description: "Empty uses the Mobile video.",
+                    description: "Empty uses the Mobile video, or the Desktop one.",
                     showWhen: VIDEO
                   },
                   {
@@ -132,7 +132,7 @@ export const hero = defineComponent({
                     label: "Video URL",
                     property: "props.config.desktop.video.src",
                     placeholder: "https://example.com/desktop.mp4",
-                    description: "Empty uses the Tablet video.",
+                    description: "Empty uses the Tablet video, or the Mobile one.",
                     showWhen: VIDEO
                   },
                   {
@@ -159,7 +159,7 @@ export const hero = defineComponent({
             label: "Poster image URL",
             property: "props.poster",
             placeholder: "https://example.com/poster.jpg",
-            description: "Shown before the video plays and for reduced motion.",
+            description: "Shown before the video plays, for reduced motion, and in place of the video until one is added.",
             showWhen: VIDEO
           },
           {

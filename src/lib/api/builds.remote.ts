@@ -213,10 +213,22 @@ export const getBuildHead = query(getBuildSchema, async ({ id }) => {
 // builds.thumbnail_url is NOT NULL. Same placeholder the editor layout uses until a real thumbnail is captured.
 const PLACEHOLDER_THUMBNAIL = "https://placehold.co/400x400";
 
+/**
+ * A freeform build is the sections alone, with no page around them, so a new one is saved with the page wrapper off
+ * (PageSettings.wrapper in components/types.ts). A template or build it was started from that already says
+ * otherwise is left as it is.
+ */
+function withTypeDefaults<T>(buildType: string, content: T): T {
+  const tree = content as { type?: string; settings?: { wrapper?: boolean } } | null;
+  if (buildType !== "freeform" || !tree || tree.type !== "root" || tree.settings?.wrapper !== undefined) return content;
+  return { ...tree, settings: { ...tree.settings, wrapper: false } } as T;
+}
+
 export const createBuild = command(
   createBuildSchema,
-  async ({ name, buildType, brand, content, thumbnailUrl, goesLiveAt }) => {
+  async ({ name, buildType, brand, content: submitted, thumbnailUrl, goesLiveAt }) => {
     const user = requireCan("edit");
+    const content = withTypeDefaults(buildType, submitted);
     return withErrors("Failed to create build", async () => {
       const [row] = await sql`
         INSERT INTO builds (name, build_type, brand, content, thumbnail_url, goes_live_at, created_by, updated_by)

@@ -277,17 +277,24 @@
 
   const normalizeSrc = (video: HeroBannerVideo | null | undefined) => video?.src?.trim() || undefined;
 
-  // Same inheritance as the image hero: mobile is the base, no mobile video means no hero
-  function normalizeVideoConfig(config: HeroBannerConfig | null | undefined): ResolvedVideo | undefined {
-    const mobileSrc = normalizeSrc(config?.mobile?.video);
-    if (!mobileSrc) return undefined;
+  // A device with no video of its own uses the nearest one that has: Mobile, Tablet and Desktop each look at the
+  // device they are closest to first. So a video on any one device is enough, and a hero with none still draws
+  // (see the still below). The src is "" when no device has a video.
+  function normalizeVideoConfig(config: HeroBannerConfig | null | undefined): ResolvedVideo {
+    const m = normalizeSrc(config?.mobile?.video);
+    const t = normalizeSrc(config?.tablet?.video);
+    const d = normalizeSrc(config?.desktop?.video);
+    const mobileSrc = m ?? t ?? d ?? "";
+    const tabletSrc = t ?? m ?? d ?? "";
+    const desktopSrc = d ?? t ?? m ?? "";
 
-    const tabletSrc = normalizeSrc(config?.tablet?.video) ?? mobileSrc;
-    const desktopSrc = normalizeSrc(config?.desktop?.video) ?? tabletSrc;
-
-    const mobileRatio = normalizeRatio(config?.mobile?.video?.aspectRatio) ?? DEFAULT_RATIO;
-    const tabletRatio = normalizeRatio(config?.tablet?.video?.aspectRatio) ?? mobileRatio;
-    const desktopRatio = normalizeRatio(config?.desktop?.video?.aspectRatio) ?? tabletRatio;
+    // The shape follows the same idea. A device keeps what it set, and one that borrows a video borrows its shape too.
+    const rm = normalizeRatio(config?.mobile?.video?.aspectRatio);
+    const rt = normalizeRatio(config?.tablet?.video?.aspectRatio);
+    const rd = normalizeRatio(config?.desktop?.video?.aspectRatio);
+    const mobileRatio = rm ?? (m ? undefined : (rt ?? rd)) ?? DEFAULT_RATIO;
+    const tabletRatio = rt ?? (t || m ? mobileRatio : (rd ?? mobileRatio));
+    const desktopRatio = rd ?? tabletRatio;
 
     const mobile = inherit(DEFAULT_CONTENT, normalizeContent(config?.mobile?.content));
     const tablet = inherit(mobile, normalizeContent(config?.tablet?.content));
@@ -413,7 +420,9 @@
   const resolvedVideo = $derived(isVideo ? normalizeVideoConfig(config) : undefined);
   const layouts = $derived(resolveLayouts(layout));
   const sources = $derived(resolved ? buildSources(resolved) : []);
-  const videoSources = $derived(resolvedVideo ? buildVideoSources(resolvedVideo) : []);
+  const hasVideo = $derived(Boolean(resolvedVideo?.mobile.src));
+  const videoSources = $derived(resolvedVideo && hasVideo ? buildVideoSources(resolvedVideo) : []);
+  const posterSrc = $derived(poster?.trim() || undefined);
 
   const pauseOn = $derived(isVideo && pauseControl?.enabled === true);
   const pausePlacement = $derived(isPausePlacement(pauseControl?.placement) ? pauseControl.placement : DEFAULT_PAUSE_PLACEMENT);
@@ -458,18 +467,28 @@
 {#if isVideo}
   {#if resolvedVideo}
     <div {...dataAttrs} class={["spn-ui-hero-video", shapedClass, className]} style={videoStyle}>
-      <div class="spn-ui-hero-video__media" data-spn-hero-video={pauseOn ? "" : undefined}>
-        <spn-ui-video poster={poster?.trim() || undefined}>
-          {#each videoSources as source (source.media ?? "default")}
-            <source src={source.src} type={source.type} media={source.media} />
-          {/each}
-        </spn-ui-video>
+      <div class="spn-ui-hero-video__media" data-spn-hero-video={pauseOn && hasVideo ? "" : undefined}>
+        {#if hasVideo}
+          <spn-ui-video poster={posterSrc}>
+            {#each videoSources as source (source.media ?? "default")}
+              <source src={source.src} type={source.type} media={source.media} />
+            {/each}
+          </spn-ui-video>
+        {:else}
+          <!-- No video on any device yet: the poster stands in for it, or a plain block of the right shape when
+               there is no poster either, so the hero and its text don't vanish. -->
+          <div class="spn-ui-hero-video__still">
+            {#if posterSrc}
+              <img src={posterSrc} alt="" />
+            {/if}
+          </div>
+        {/if}
 
         {#if href}
           <a class="spn-ui-hero-video__link" {href} aria-label={linkLabel}></a>
         {/if}
 
-        {#if pauseOn}
+        {#if pauseOn && hasVideo}
           <wcag-ui-progresscontrol
             class={["spn-ui-hero-video__pause", `spn-ui-hero-video__pause--${pausePlacement}`]}
             play-label="Play video"
@@ -631,6 +650,24 @@
     display: none;
   }
 
+  /* With no video yet: the poster, or a plain block, in the same shape the video would have */
+  :global(.spn-ui-hero-video__still) {
+    position: relative;
+    flex: 1 1 auto;
+    overflow: hidden;
+    aspect-ratio: var(--spn-ui-hero-banner-ratio-m);
+    background-color: #e5e6e7;
+  }
+
+  :global(.spn-ui-hero-video__still > img) {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
   :global(.spn-ui-hero-video__link) {
     position: absolute;
     inset: 0;
@@ -690,6 +727,10 @@
       --spn-ui-video-aspect-ratio: var(--spn-ui-hero-banner-ratio-t);
     }
 
+    :global(.spn-ui-hero-video__still) {
+      aspect-ratio: var(--spn-ui-hero-banner-ratio-t);
+    }
+
     :global(.spn-ui-hero-video__content) {
       grid-area: var(--spn-ui-hero-banner-content-area-t);
       position: var(--spn-ui-hero-banner-content-position-t);
@@ -716,6 +757,10 @@
 
     :global(.spn-ui-hero-video__media > spn-ui-video) {
       --spn-ui-video-aspect-ratio: var(--spn-ui-hero-banner-ratio-d);
+    }
+
+    :global(.spn-ui-hero-video__still) {
+      aspect-ratio: var(--spn-ui-hero-banner-ratio-d);
     }
 
     :global(.spn-ui-hero-video__content) {

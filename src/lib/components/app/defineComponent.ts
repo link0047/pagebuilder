@@ -1,6 +1,7 @@
 import type { Component } from "svelte";
 import type { ComponentNode, ComponentMeta } from "./page-tree.types";
 import type { ComponentSchema } from "./control-schema.ts";
+import type { PageType } from "#lib/types/builds.types.ts";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -43,6 +44,8 @@ export type SectionConfig = {
   defaultChildren?: PartialComponentNode[];
   /** What the Add section picker shows under the name. */
   description?: string;
+  /** The kinds of build this can be added to. Missing means all of them. */
+  pageTypes?: readonly PageType[];
   /** ISO date the section shipped. The picker shows New for 60 days after it. */
   addedOn?: string;
   /** Decorative preview from ./section-thumbnails. */

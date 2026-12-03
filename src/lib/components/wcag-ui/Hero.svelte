@@ -206,17 +206,15 @@
   }
 
   /*
-    The image's own proportions size the box where it is auto-sized (stacked, overlay), and a taller row (a split with
-    tall content) makes it fill the row. The height is auto, with min-height filling the row, and not height: 100%.
-    A percentage height on a replaced element inside an auto-height grid row is resolved before the row's height is
-    known. On a phone it can be worked out from the width and height attributes (1400 x 460 unless the caller says
-    otherwise) instead of the picture itself, which crops it to a strip. min-height: 100% has no such step.
+    The image's own proportions size the box: height is auto. A percentage height on a replaced element inside an
+    auto-height grid row is resolved before the row's height is known, and on a phone it can be worked out from the
+    width and height attributes (1400 x 460 unless the caller says otherwise) instead of the picture itself, which
+    crops it to a strip.
   */
   .wcag-ui-hero__media :global(img) {
     display: block;
     width: 100%;
     height: auto;
-    min-height: 100%;
     object-fit: cover;
   }
 
@@ -321,6 +319,15 @@
     .wcag-ui-hero--split-end {
       grid-template-columns: var(--wcag-ui-hero-split-width) minmax(0, 1fr);
       grid-template-areas: "content visual";
+    }
+
+    /* Side by side, a taller content column makes the image fill the row. min-height does that, and height: 100%
+       would not (see the image rule above). It is only here, and not on the stacked and overlay layouts, because
+       there the image sizes the box and a percentage min-height has nothing to fill. In mobile Safari, on a host page
+       whose ancestors have a height, it resolved against the wrong box and the image came out huge. */
+    .wcag-ui-hero--split-start .wcag-ui-hero__media :global(img),
+    .wcag-ui-hero--split-end .wcag-ui-hero__media :global(img) {
+      min-height: 100%;
     }
   }
 

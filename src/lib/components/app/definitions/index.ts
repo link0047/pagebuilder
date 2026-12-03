@@ -20,6 +20,8 @@ import { cTAGroup } from "./CTAGroup.definition";
 import { badge } from "./Badge.definition";
 import { headingAndText } from "./HeadingAndText.definition";
 import { paragraph } from "./Paragraph.definition";
+import { categoryNav } from "./CategoryNav.definition";
+import { categoryNavItem } from "./CategoryNavItem.definition";
 
 export const componentDefinitions = [
   hero,
@@ -40,7 +42,9 @@ export const componentDefinitions = [
   cTAGroup,
   badge,
   headingAndText,
-  paragraph
+  paragraph,
+  categoryNav,
+  categoryNavItem,
 ] as const;
 
 export type ComponentName = (typeof componentDefinitions)[number]["name"];

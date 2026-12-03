@@ -7,6 +7,11 @@
   let { pageTree, showHidden = false }: { pageTree: RootNode; showHidden?: boolean } = $props();
 </script>
 
+<!-- A page with no wrapper is the sections alone, so the HTML can go into a page that already exists. The page
+     heading goes with the wrapper. -->
+{#if pageTree.settings?.wrapper === false}
+  <Preview {pageTree} {showHidden} />
+{:else}
 <Page
   {...pageTree.settings}
   spacing={pageTree.settings?.spacing ?? "1rem"}
@@ -27,3 +32,4 @@
   {/if}
   <Preview {pageTree} {showHidden} />
 </Page>
+{/if}

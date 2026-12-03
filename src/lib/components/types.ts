@@ -18,6 +18,11 @@ export type ComponentNode = {
 };
 
 export type PageSettings = {
+  /**
+   * Whether the sections sit in a page, with the spacing, edges and background below. Missing is true, which is how
+   * every build saved before this option looks. A freeform build is saved with false: it is the sections alone.
+   */
+  wrapper?: boolean;
   spacing?: string;
   background?: string;
   padding?: { block?: string; inline?: string };

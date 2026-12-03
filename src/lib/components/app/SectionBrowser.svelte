@@ -36,6 +36,12 @@
   const uid = $props.id();
   const appState = getAppState();
 
+  // A section that names the kinds of build it is for (a category nav) is only offered in those. The build's type
+  // is a plain string at runtime, so it is compared as one.
+  const available = $derived(
+    sections.filter((section) => !section.pageTypes || section.pageTypes.includes(appState.buildType as string))
+  );
+
   // The Library tab lists the saved sections of the build's brand that this person can see: their own and the
   // ones shared with the brand. It loads each time the tab opens, so a section saved a moment ago is there.
   let saved = $state.raw<SavedSectionListItem[]>([]);
@@ -144,7 +150,7 @@
         <h3 class="app-section-browser__group">Page sections</h3>
 
           <ul class="app-section-browser__grid">
-            {#each sections as section (section.name)}
+            {#each available as section (section.name)}
               {@const info = details(section)}
               {@const Thumb = info.thumbnail}
               <li>

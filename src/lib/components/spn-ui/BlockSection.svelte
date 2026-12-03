@@ -253,16 +253,25 @@
     return undefined;
   }
 
-  /** Same fallback chain as the image: no mobile video means no banner, tablet takes mobile's and desktop takes tablet's. */
+  /**
+   * A device with no video of its own uses the nearest one that has, so a video on any one device is enough.
+   * It borrows that video's shape too. No video on any device means no banner.
+   */
   const resolvedVideo = $derived.by(() => {
     if (hero?.mediaType !== "video") return null;
-    const mobileSrc = hero.mobile?.video?.src?.trim();
-    if (!mobileSrc) return null;
-    const tabletSrc = hero.tablet?.video?.src?.trim() || mobileSrc;
-    const desktopSrc = hero.desktop?.video?.src?.trim() || tabletSrc;
-    const mobileRatio = normalizeRatio(hero.mobile?.video?.aspectRatio) ?? DEFAULT_VIDEO_RATIO;
-    const tabletRatio = normalizeRatio(hero.tablet?.video?.aspectRatio) ?? mobileRatio;
-    const desktopRatio = normalizeRatio(hero.desktop?.video?.aspectRatio) ?? tabletRatio;
+    const m = hero.mobile?.video?.src?.trim() || undefined;
+    const t = hero.tablet?.video?.src?.trim() || undefined;
+    const d = hero.desktop?.video?.src?.trim() || undefined;
+    if (!m && !t && !d) return null;
+    const mobileSrc = (m ?? t ?? d) as string;
+    const tabletSrc = (t ?? m ?? d) as string;
+    const desktopSrc = (d ?? t ?? m) as string;
+    const rm = normalizeRatio(hero.mobile?.video?.aspectRatio);
+    const rt = normalizeRatio(hero.tablet?.video?.aspectRatio);
+    const rd = normalizeRatio(hero.desktop?.video?.aspectRatio);
+    const mobileRatio = rm ?? (m ? undefined : (rt ?? rd)) ?? DEFAULT_VIDEO_RATIO;
+    const tabletRatio = rt ?? (t || m ? mobileRatio : (rd ?? mobileRatio));
+    const desktopRatio = rd ?? tabletRatio;
     return {
       src: { mobile: mobileSrc, tablet: tabletSrc, desktop: desktopSrc },
       ratio: { mobile: mobileRatio, tablet: tabletRatio, desktop: desktopRatio },

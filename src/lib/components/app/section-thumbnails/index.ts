@@ -2,6 +2,7 @@
 //   { name: "hero", label: "Hero", description: "...", thumbnail: HeroThumb }
 export { default as HeroThumb } from "./HeroThumb.svelte";
 export { default as CategoriesThumb } from "./CategoriesThumb.svelte";
+export { default as CategoryNavThumb } from "./CategoryNavThumb.svelte";
 export { default as EditorialThumb } from "./EditorialThumb.svelte";
 export { default as CollectionThumb } from "./CollectionThumb.svelte";
 export { default as RecommendationThumb } from "./RecommendationThumb.svelte";

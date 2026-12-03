@@ -74,6 +74,7 @@ const sectionIcons: Record<string, string> = {
   CollectionBlock: "carousel",
   RecommendationBlock: "carousel",
   FeaturedCategories: "layout",
+  CategoryNav: "layout",
   HeadingAndText: "heading",
 };
 

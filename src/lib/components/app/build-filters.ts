@@ -52,8 +52,8 @@ export const STATUSES: BuildStatus[] = ["Draft", "In Review", "Approved", "Ready
 
 export const PAGE_TYPES: { value: PageType; label: string; available: boolean }[] = [
   { value: "homepage", label: "Homepage", available: true },
-  { value: "category", label: "Category page", available: false },
-  { value: "freeform", label: "Freeform", available: false },
+  { value: "category", label: "Category page", available: true },
+  { value: "freeform", label: "Freeform", available: true },
 ];
 
 export const UPDATED_RANGES: { value: UpdatedRange; label: string }[] = [
