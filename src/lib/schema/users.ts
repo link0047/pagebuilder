@@ -22,3 +22,5 @@ export const resolveAccessRequestSchema = v.object({
   team: v.nullable(v.picklist(TEAMS)),
   brands: v.pipe(v.array(v.picklist(BRAND_IDS)), v.maxLength(BRAND_IDS.length)),
 });
+
+export const deleteUserSchema = v.object({ userId });

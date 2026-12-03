@@ -151,6 +151,10 @@
   const canEdit = $derived(appState.can("edit"));
 </script>
 
+<svelte:head>
+  <title>Page templates - Library - Page Builder</title>
+</svelte:head>
+
 <LibraryPanel tab="templates">
   {#snippet controls()}
     <Searchbox
@@ -183,8 +187,8 @@
     <ul class="app-library-skeleton" aria-busy="true" aria-label="Loading templates">
       {#each [0, 1, 2] as row (row)}
         <li class="app-library-skeleton__row">
-          <span class="app-library-skeleton__thumb"></span>
-          <span class="app-library-skeleton__lines"><span></span><span></span></span>
+          <span class="app-skeleton app-library-skeleton__thumb"></span>
+          <span class="app-library-skeleton__lines"><span class="app-skeleton"></span><span class="app-skeleton"></span></span>
         </li>
       {/each}
     </ul>

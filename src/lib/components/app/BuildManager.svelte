@@ -39,8 +39,6 @@
   type Props = {
     builds: Build[];
     currentUser: string;
-    /** Admins can save a build as a template. Everyone else sees that menu item dimmed. */
-    isAdmin?: boolean;
     /** The build the person was last editing. Shows the "Continue editing" banner. */
     resume?: Build | null;
     /**
@@ -57,6 +55,10 @@
     viewMode?: ViewMode;
     onaction?: (action: BuildAction, build: Build) => void;
     onnewbuild?: () => void;
+    /** False for someone who can't create builds (a Viewer): the New build button is left out. */
+    canCreate?: boolean;
+    /** Which tabs to show. Defaults to all of them. */
+    scopes?: Scope[];
     /** Start from a template. Without it, the empty states don't offer that choice. */
     onfromtemplate?: () => void;
     /** The first-run tour. Without it, the empty state has no tour link. */
@@ -66,7 +68,6 @@
   let {
     builds,
     currentUser,
-    isAdmin = false,
     resume = null,
     loading = false,
     failed = false,
@@ -76,6 +77,8 @@
     viewMode = $bindable("list"),
     onaction,
     onnewbuild,
+    canCreate = true,
+    scopes,
     onfromtemplate,
     ontour,
   }: Props = $props();
@@ -229,12 +232,14 @@
       <Tooltip anchor={gridButtonRef} placement="bottom">Grid view</Tooltip>
       <Tooltip anchor={listButtonRef} placement="bottom">List view</Tooltip>
 
-      <Button color="primary" size="lg" onclick={() => onnewbuild?.()}>
-        <svg class="app-build-manager__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
-        </svg>
-        New build
-      </Button>
+      {#if canCreate}
+        <Button color="primary" size="lg" onclick={() => onnewbuild?.()}>
+          <svg class="app-build-manager__icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+          </svg>
+          New build
+        </Button>
+      {/if}
     </div>
   </header>
 
@@ -262,7 +267,7 @@
       hideLabel
       bind:value={() => filters.scope, (next) => (filters = { ...filters, scope: next as Scope })}
     >
-      {#each SCOPES as scope (scope.value)}
+      {#each SCOPES.filter((scope) => !scopes || scopes.includes(scope.value)) as scope (scope.value)}
         <SegmentedButton value={scope.value}>{scope.label}</SegmentedButton>
       {/each}
     </SegmentedControl>
@@ -319,7 +324,7 @@
     {:else if shown.length > 0}
       <BuildList label="Builds" {viewMode}>
         {#each visible as build (build.id)}
-          <BuildItem {build} {currentUser} {isAdmin} {onaction} />
+          <BuildItem {build} {currentUser} {onaction} />
         {/each}
       </BuildList>
       {#if remaining > 0}

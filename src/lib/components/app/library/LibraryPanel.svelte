@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "#lib/components/app/skeleton.css";
   import type { Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import SegmentedButton from "#lib/components/wcag-ui/SegmentedButton.svelte";
@@ -58,7 +59,6 @@
     --app-library-panel-border-color: #d9dce3;
     --app-library-panel-heading-size: var(--app-heading-page-size, 1.5rem);
     --app-library-muted-color: #5d5d5d;
-    --app-library-skeleton-color: #eceef2;
   }
 
   .app-library-panel {
@@ -158,7 +158,6 @@
   .app-library-panel :global(.app-library-skeleton__lines span) {
     display: block;
     border-radius: .5rem;
-    background-color: var(--app-library-skeleton-color);
   }
 
   .app-library-panel :global(.app-library-skeleton__thumb) {

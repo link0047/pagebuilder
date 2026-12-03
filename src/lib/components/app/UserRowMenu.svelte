@@ -14,9 +14,10 @@
     isSelf?: boolean;
     onedit: () => void;
     onaccess: () => void;
+    ondelete: () => void;
   };
 
-  let { name, removed = false, isSelf = false, onedit, onaccess }: Props = $props();
+  let { name, removed = false, isSelf = false, onedit, onaccess, ondelete }: Props = $props();
 
   let triggerRef = $state<HTMLButtonElement | null>(null);
 </script>
@@ -36,5 +37,6 @@
     {:else}
       <MenuItem disabled={isSelf} onclick={onaccess}>Remove access</MenuItem>
     {/if}
+    <MenuItem disabled={isSelf} onclick={ondelete}>Delete user…</MenuItem>
   </AppMenu>
 {/if}

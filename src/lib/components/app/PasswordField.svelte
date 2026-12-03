@@ -73,7 +73,6 @@
   /* Textfield sizes its end padding for a 1.25rem icon; this button is 2rem. */
   :global(.app-password-field) {
     --wcag-ui-textfield-icon-size: 2rem;
-    --wcag-ui-field-label-font-weight: 600;
   }
 
   /* Field declares its gap on its own element (the class lands there), so this needs two classes to win. */

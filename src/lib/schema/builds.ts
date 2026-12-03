@@ -174,3 +174,13 @@ export const uploadThumbnailSchema = v.object({
     v.regex(/^data:image\/(png|jpeg|webp);base64,/, "Thumbnail must be a PNG, JPEG or WebP image")
   ),
 });
+
+// Asking to edit a build someone else is editing. These take the id of a request.
+export const editRequestIdSchema = v.object({
+  id: uuidSchema
+});
+
+export const respondToEditRequestSchema = v.object({
+  id: uuidSchema,
+  accept: v.boolean()
+});

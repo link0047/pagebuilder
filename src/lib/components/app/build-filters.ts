@@ -40,6 +40,9 @@ export const SCOPES: { value: Scope; label: string }[] = [
   { value: "archived", label: "Archived" },
 ];
 
+/** The tabs for someone who can't edit (a Viewer): they have no builds of their own and can't start from a template. */
+export const VIEWER_SCOPES: Scope[] = ["all", "archived"];
+
 export const ARCHIVE_VIEWS: { value: ArchiveView; label: string }[] = [
   { value: "archived", label: "Archived" },
   { value: "deleted", label: "Recently deleted" },
@@ -283,13 +286,15 @@ export function filtersToParams(
 export function filtersFromParams(
   params: URLSearchParams,
   start: StartingPoint = BUILT_IN_START,
+  /** The tabs this person has. A link to another one opens All builds. */
+  scopes: Scope[] = SCOPES.map((scope) => scope.value),
 ): { filters: Filters; sort: SortKey; view: ViewMode } {
   const brands = ["all", ...Object.keys(BRANDS)] as (BrandId | "all")[];
 
   return {
     filters: {
       query: params.get("q") ?? "",
-      scope: pick(params.get("scope"), SCOPES.map((scope) => scope.value), "all"),
+      scope: pick(params.get("scope"), scopes, "all"),
       archiveView: pick(params.get("archive"), ARCHIVE_VIEWS.map((view) => view.value), "archived"),
       brand: pick(params.get("brand"), brands, start.brand),
       statuses: pickMany(params.get("status"), STATUSES),

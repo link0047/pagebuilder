@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import {
+    deleteUser,
     getUsers,
     resolveAccessRequest,
     setUserAccess,
@@ -16,6 +17,7 @@
   import Avatar from "#lib/components/wcag-ui/Avatar.svelte";
   import Button from "#lib/components/wcag-ui/Button.svelte";
   import Chip from "#lib/components/wcag-ui/Chip.svelte";
+  import Dialog from "#lib/components/wcag-ui/Dialog.svelte";
   import Select from "#lib/components/wcag-ui/Select.svelte";
   import { avatarUrl } from "#lib/utils/avatar.ts";
   import { getInitials } from "#lib/utils/getInitials.ts";
@@ -57,7 +59,11 @@
   async function load() {
     loadError = "";
     try {
-      users = await getUsers();
+      // Remote queries are cached by their arguments, so asking again returns the old list. Refresh first, or an
+      // answered request comes back and a new one never shows.
+      const request = getUsers();
+      await request.refresh();
+      users = await request;
       loaded = true;
     } catch (error) {
       console.error("Failed to load users", error);
@@ -65,8 +71,13 @@
     }
   }
 
-  onMount(() => {
-    if (appState.can("manageUsers")) load();
+  // Loads once, as soon as it is known that this person is an admin. On a reload that is a moment after the page
+  // appears, so this can't wait for the page to mount.
+  let started = false;
+  $effect(() => {
+    if (started || !appState.can("manageUsers")) return;
+    started = true;
+    untrack(() => void load());
   });
 
   /** The server's own message (the last admin can't step down, say) beats a generic one. */
@@ -76,10 +87,6 @@
   }
 
   const pending = $derived(users.filter((u) => u.status === "pending"));
-  // The badge on the Users item follows what this page shows, so it drops when a request is answered.
-  $effect(() => {
-    if (loaded) appState.setPendingRequests(pending.length);
-  });
   const people = $derived(
     users.filter((user) => {
       if (user.status === "pending") return false;
@@ -169,22 +176,86 @@
     return asked[0] ?? "";
   }
 
+  // Requests being answered right now. Their buttons are off, so a second press can't send it again.
+  let answering = $state<string[]>([]);
+
   async function resolve(user: ManagedUser, decision: "approve" | "deny") {
+    if (answering.includes(user.id)) return;
+    answering = [...answering, user.id];
     requestStatus[user.id] = "Saving…";
-    const team = requestTeam[user.id] ?? user.requestedTeam ?? "";
+    const team = (requestTeam[user.id] ?? user.requestedTeam ?? "") || null;
     const brands = brandsFor(requestBrand[user.id] ?? defaultBrandChoice(user));
     try {
       await resolveAccessRequest({
         userId: user.id,
         decision,
-        team: (team || null) as (typeof TEAMS)[number] | null,
+        team: team as (typeof TEAMS)[number] | null,
         brands,
       });
-      await load();
+      // The request closes now, and so does its badge and bell entry. The list is read again afterwards to pick up
+      // anything else that changed.
+      appState.setAccessRequests(appState.accessRequests.filter((request) => request.id !== user.id));
+      patchUser(
+        user.id,
+        decision === "approve" ? { status: "active", team, brands } : { status: "denied" },
+      );
       delete requestStatus[user.id];
+      void load();
     } catch (error) {
       console.error("Failed to answer request", error);
-      requestStatus[user.id] = messageOf(error) ?? "Couldn't save. Try again.";
+      if ((error as { status?: number })?.status === 409) {
+        // Another admin got there first. There is nothing left to answer, so show how it ended up.
+        delete requestStatus[user.id];
+        void load();
+      } else {
+        requestStatus[user.id] = messageOf(error) ?? "Couldn't save. Try again.";
+      }
+    } finally {
+      answering = answering.filter((id) => id !== user.id);
+    }
+  }
+
+  // Only the first few requests show, so a pile of them doesn't push the people below the fold.
+  const REQUESTS_SHOWN = 3;
+  let showAllRequests = $state(false);
+  const shownRequests = $derived(showAllRequests ? pending : pending.slice(0, REQUESTS_SHOWN));
+
+  // The live list of requests (the layout reads it) changed: someone new asked, or another admin answered. Read the
+  // users again so this page matches. It compares ids, so this page's own changes don't read twice.
+  $effect(() => {
+    const live = appState.accessRequests.map((request) => request.id).sort().join(",");
+    untrack(() => {
+      if (!loaded) return;
+      const shown = pending.map((user) => user.id).sort().join(",");
+      if (live !== shown) void load();
+    });
+  });
+
+  // ── Deleting a person ──
+  let deleting = $state<ManagedUser | null>(null);
+  let deleteOpen = $state(false);
+  let deleteBusy = $state(false);
+  let deleteError = $state("");
+
+  function askDelete(user: ManagedUser) {
+    deleting = user;
+    deleteError = "";
+    deleteOpen = true;
+  }
+
+  async function confirmDelete() {
+    if (!deleting || deleteBusy) return;
+    deleteBusy = true;
+    deleteError = "";
+    try {
+      await deleteUser({ userId: deleting.id });
+      users = users.filter((user) => user.id !== deleting?.id);
+      deleteOpen = false;
+    } catch (error) {
+      console.error("Failed to delete the user", error);
+      deleteError = messageOf(error) ?? "Couldn't delete this person. Try again.";
+    } finally {
+      deleteBusy = false;
     }
   }
 
@@ -203,208 +274,244 @@
 </script>
 
 <svelte:head>
-  <title>Users</title>
+  <title>Users - Page Builder</title>
 </svelte:head>
 
 <div class="app-users-page__frame">
   <main class="app-users-page">
-    {#if !appState.can("manageUsers")}
-      <h1 class="app-users-page__title">Users</h1>
-      <p class="app-users-page__hint">Only admins can manage users.</p>
-    {:else}
-      <header class="app-users-page__header">
-        <div>
-          <h1 class="app-users-page__title">Users</h1>
-          <p class="app-users-page__hint">
-            Set each person's team and role. Everyone can see every brand.
-          </p>
-        </div>
-        <!-- Invite user comes with the email flow. It isn't built yet, so the button is off rather than doing nothing. -->
-        <Button disabled>Invite user</Button>
-      </header>
-
-      {#if loadError}
-        <p class="app-users-page__error" role="alert">
-          {loadError} <Button variant="link" onclick={load}>Try again</Button>
+    <!-- Only admins get this far: the server sends everyone else to the builds list. Until the app knows who this is,
+         the rows are placeholders. -->
+    <header class="app-users-page__header">
+      <div>
+        <h1 class="app-users-page__title">Users</h1>
+        <p class="app-users-page__hint">
+          Set each person's team and role. Everyone can see every brand.
         </p>
-      {:else}
-        <!-- Everything below is on screen at once. Only the rows wait for the database. -->
-        <span class="app-users-page__sr" role="status">{loaded ? "" : "Loading users…"}</span>
+      </div>
+      <!-- Invite user comes with the email flow. It isn't built yet, so the button is off rather than doing nothing. -->
+      <Button disabled>Invite user</Button>
+    </header>
 
-        {#each pending as user (user.id)}
-          <section class="app-users-page__pending" aria-label="Access request from {user.name || user.email}">
-            <p class="app-users-page__pending-text">
-              <strong>{user.name || user.email}</strong> is waiting for access.
-              {#if user.requestedTeam || user.requestedBrands.length > 0}
-                <span class="app-users-page__hint">
-                  Requested {[user.requestedTeam, ...user.requestedBrands.map((b) => BRAND_LABELS[b as BrandId] ?? b)]
-                    .filter(Boolean)
-                    .join(", ")}
-                </span>
-              {/if}
-            </p>
-            <div class="app-users-page__pending-controls">
-              <Select indicator="chevron" shape="curved"
-                label="Team"
-                hideLabel
-                value={requestTeam[user.id] ?? user.requestedTeam ?? ""}
-                onchange={(e) => (requestTeam[user.id] = e.currentTarget.value)}
-              >
-                <option value="">No team</option>
-                {#each TEAMS as team (team)}
-                  <option value={team}>{team}</option>
-                {/each}
-              </Select>
-              <Select indicator="chevron" shape="curved"
-                label="Brand"
-                hideLabel
-                value={requestBrand[user.id] ?? defaultBrandChoice(user)}
-                onchange={(e) => (requestBrand[user.id] = e.currentTarget.value)}
-              >
-                <option value="">No brand</option>
-                {#each BRAND_IDS as brand (brand)}
-                  <option value={brand}>{BRAND_LABELS[brand]}</option>
-                {/each}
-                <option value="both">Both brands</option>
-              </Select>
-              <Button onclick={() => resolve(user, "approve")}>Approve</Button>
-              <Button variant="outlined" color="neutral" onclick={() => resolve(user, "deny")}>Deny</Button>
-              {#if requestStatus[user.id]}
-                <span class="app-users-page__status" role="status">{requestStatus[user.id]}</span>
-              {/if}
-            </div>
-          </section>
-        {/each}
+    {#if loadError}
+      <p class="app-users-page__error" role="alert">
+        {loadError} <Button variant="link" onclick={load}>Try again</Button>
+      </p>
+    {:else}
+      <!-- Everything below is on screen at once. Only the rows wait for the database. -->
+      <span class="app-users-page__sr" role="status">{loaded ? "" : "Loading users…"}</span>
 
-        <div class="app-users-page__filters">
-          <label class="app-users-page__search">
-            <span class="app-users-page__sr">Search people</span>
-            <input type="search" placeholder="Search people" bind:value={search} />
-          </label>
-          <Select indicator="chevron" shape="curved" label="Team" hideLabel bind:value={teamFilter}>
-            <option value="">All teams</option>
-            {#each TEAMS as team (team)}
-              <option value={team}>{team}</option>
-            {/each}
-          </Select>
-          <Select indicator="chevron" shape="curved" label="Brand" hideLabel bind:value={brandFilter}>
-            <option value="">All brands</option>
-            {#each BRAND_IDS as brand (brand)}
-              <option value={brand}>{BRAND_LABELS[brand]}</option>
-            {/each}
-          </Select>
-        </div>
-
-        <div class="app-users-page__table-wrap">
-          <table class="app-users-page__table" aria-busy={!loaded}>
-            <thead>
-              <tr>
-                <th scope="col">Person</th>
-                <th scope="col">Team</th>
-                <th scope="col">Usually works on</th>
-                <th scope="col">Role</th>
-                <th scope="col">Last active</th>
-                <th scope="col"><span class="app-users-page__sr">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {#if !loaded}
-                <UserRowsSkeleton />
-              {:else}
-              {#each people as user (user.id)}
-                {@const status = saver.statusFor(user.id)}
-                <tr class:app-users-page__removed={user.status === "denied"}>
-                  <td>
-                    <div class="app-users-page__person">
-                      <Avatar
-                        size="md"
-                        src={user.image ? avatarUrl(user.image, 80) : undefined}
-                        text={getInitials(user.name || user.email)}
-                      />
-                      <div class="app-users-page__who">
-                        <span class="app-users-page__name">{user.name || user.email}</span>
-                        <span class="app-users-page__email">{user.email}</span>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    {#if user.team}<Chip size="sm">{user.team}</Chip>{:else}<span class="app-users-page__hint">—</span>{/if}
-                  </td>
-                  <td>
-                    <div class="app-users-page__brands">
-                      {#each user.brands as brand (brand)}
-                        <Chip size="sm">
-                          {#snippet start()}
-                            <span class="app-users-page__dot" style:background-color={BRAND_DOTS[brand as BrandId] ?? "#8b929c"}></span>
-                          {/snippet}
-                          {BRAND_LABELS[brand as BrandId] ?? brand}
-                        </Chip>
-                      {:else}
-                        <span class="app-users-page__hint">—</span>
-                      {/each}
-                    </div>
-                  </td>
-                  <td>
-                    {#if user.status === "denied"}
-                      <span class="app-users-page__hint">Access removed</span>
-                    {:else}
-                      <Select indicator="chevron" shape="curved"
-                        label="Role for {user.name || user.email}"
-                        hideLabel
-                        value={user.role}
-                        onchange={(e) => changeRole(user, e.currentTarget.value)}
-                        title={ROLE_DESCRIPTIONS[user.role]}
-                      >
-                        {#each ROLES as role (role)}
-                          <option value={role}>{ROLE_LABELS[role]}</option>
-                        {/each}
-                      </Select>
-                    {/if}
-                    {#if status}
-                      <span
-                        class="app-users-page__status"
-                        class:app-users-page__status--error={status.kind === "error"}
-                        role={status.kind === "error" ? "alert" : "status"}
-                      >
-                        {status.text}
-                      </span>
-                    {/if}
-                  </td>
-                  <td class="app-users-page__when">{lastActive(user.lastActive)}</td>
-                  <td>
-                    <UserRowMenu
-                      name={user.name || user.email}
-                      removed={user.status === "denied"}
-                      isSelf={user.id === appState.user?.id}
-                      onedit={() => openEdit(user)}
-                      onaccess={() => toggleAccess(user)}
-                    />
-                  </td>
-                </tr>
-              {:else}
-                <tr>
-                  <td colspan="6" class="app-users-page__empty">No one matches.</td>
-                </tr>
+      {#if pending.length > 0}
+        <section class="app-users-page__requests" aria-labelledby="app-users-requests-title">
+          <h2 id="app-users-requests-title" class="app-users-page__requests-title">
+            Access requests
+            <span class="app-users-page__requests-count">{pending.length}</span>
+          </h2>
+          <ul class="app-users-page__requests-list">
+            {#each shownRequests as user (user.id)}
+              <li class="app-users-page__pending">
+          <p class="app-users-page__pending-text">
+            <strong>{user.name || user.email}</strong> is waiting for access.
+            {#if user.requestedTeam || user.requestedBrands.length > 0}
+              <span class="app-users-page__hint">
+                Requested {[user.requestedTeam, ...user.requestedBrands.map((b) => BRAND_LABELS[b as BrandId] ?? b)]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+            {/if}
+          </p>
+          <div class="app-users-page__pending-controls">
+            <Select indicator="chevron" shape="curved"
+              label="Team"
+              hideLabel
+              value={requestTeam[user.id] ?? user.requestedTeam ?? ""}
+              onchange={(e) => (requestTeam[user.id] = e.currentTarget.value)}
+            >
+              <option value="">No team</option>
+              {#each TEAMS as team (team)}
+                <option value={team}>{team}</option>
               {/each}
-              {/if}
-            </tbody>
-          </table>
-        </div>
-
-        <div class="app-users-page__roles">
-          <Disclosure label="What each role can do">
-            <dl>
-              {#each ROLES as role (role)}
-                <dt>{ROLE_LABELS[role]}</dt>
-                <dd>{ROLE_DESCRIPTIONS[role]}</dd>
+            </Select>
+            <Select indicator="chevron" shape="curved"
+              label="Brand"
+              hideLabel
+              value={requestBrand[user.id] ?? defaultBrandChoice(user)}
+              onchange={(e) => (requestBrand[user.id] = e.currentTarget.value)}
+            >
+              <option value="">No brand</option>
+              {#each BRAND_IDS as brand (brand)}
+                <option value={brand}>{BRAND_LABELS[brand]}</option>
               {/each}
-            </dl>
-          </Disclosure>
-        </div>
+              <option value="both">Both brands</option>
+            </Select>
+            <Button disabled={answering.includes(user.id)} onclick={() => resolve(user, "approve")}>Approve</Button>
+            <Button variant="outlined" color="neutral" disabled={answering.includes(user.id)} onclick={() => resolve(user, "deny")}>Deny</Button>
+            {#if requestStatus[user.id]}
+              <span class="app-users-page__status" role="status">{requestStatus[user.id]}</span>
+            {/if}
+          </div>
+              </li>
+
+            {/each}
+          </ul>
+          {#if pending.length > REQUESTS_SHOWN}
+            <Button variant="link" onclick={() => (showAllRequests = !showAllRequests)}>
+              {showAllRequests ? "Show fewer" : `Show ${pending.length - REQUESTS_SHOWN} more`}
+            </Button>
+          {/if}
+        </section>
       {/if}
+
+      <div class="app-users-page__filters">
+        <label class="app-users-page__search">
+          <span class="app-users-page__sr">Search people</span>
+          <input type="search" placeholder="Search people" bind:value={search} />
+        </label>
+        <Select indicator="chevron" shape="curved" label="Team" hideLabel bind:value={teamFilter}>
+          <option value="">All teams</option>
+          {#each TEAMS as team (team)}
+            <option value={team}>{team}</option>
+          {/each}
+        </Select>
+        <Select indicator="chevron" shape="curved" label="Brand" hideLabel bind:value={brandFilter}>
+          <option value="">All brands</option>
+          {#each BRAND_IDS as brand (brand)}
+            <option value={brand}>{BRAND_LABELS[brand]}</option>
+          {/each}
+        </Select>
+      </div>
+
+      <div class="app-users-page__table-wrap">
+        <table class="app-users-page__table" aria-busy={!loaded}>
+          <thead>
+            <tr>
+              <th scope="col">Person</th>
+              <th scope="col">Team</th>
+              <th scope="col">Usually works on</th>
+              <th scope="col">Role</th>
+              <th scope="col">Last active</th>
+              <th scope="col"><span class="app-users-page__sr">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#if !loaded}
+              <UserRowsSkeleton />
+            {:else}
+            {#each people as user (user.id)}
+              {@const status = saver.statusFor(user.id)}
+              <tr class:app-users-page__removed={user.status === "denied"}>
+                <td>
+                  <div class="app-users-page__person">
+                    <Avatar
+                      size="md"
+                      src={user.image ? avatarUrl(user.image, 80) : undefined}
+                      text={getInitials(user.name || user.email)}
+                    />
+                    <div class="app-users-page__who">
+                      <span class="app-users-page__name">{user.name || user.email}</span>
+                      <span class="app-users-page__email">{user.email}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  {#if user.team}<Chip size="sm">{user.team}</Chip>{:else}<span class="app-users-page__hint">—</span>{/if}
+                </td>
+                <td>
+                  <div class="app-users-page__brands">
+                    {#each user.brands as brand (brand)}
+                      <Chip size="sm">
+                        {#snippet start()}
+                          <span class="app-users-page__dot" style:background-color={BRAND_DOTS[brand as BrandId] ?? "#8b929c"}></span>
+                        {/snippet}
+                        {BRAND_LABELS[brand as BrandId] ?? brand}
+                      </Chip>
+                    {:else}
+                      <span class="app-users-page__hint">—</span>
+                    {/each}
+                  </div>
+                </td>
+                <td>
+                  {#if user.status === "denied"}
+                    <span class="app-users-page__hint">Access removed</span>
+                  {:else}
+                    <Select indicator="chevron" shape="curved"
+                      label="Role for {user.name || user.email}"
+                      hideLabel
+                      value={user.role}
+                      onchange={(e) => changeRole(user, e.currentTarget.value)}
+                      title={ROLE_DESCRIPTIONS[user.role]}
+                    >
+                      {#each ROLES as role (role)}
+                        <option value={role}>{ROLE_LABELS[role]}</option>
+                      {/each}
+                    </Select>
+                  {/if}
+                  {#if status}
+                    <span
+                      class="app-users-page__status"
+                      class:app-users-page__status--error={status.kind === "error"}
+                      role={status.kind === "error" ? "alert" : "status"}
+                    >
+                      {status.text}
+                    </span>
+                  {/if}
+                </td>
+                <td class="app-users-page__when">{lastActive(user.lastActive)}</td>
+                <td>
+                  <UserRowMenu
+                    name={user.name || user.email}
+                    removed={user.status === "denied"}
+                    isSelf={user.id === appState.user?.id}
+                    onedit={() => openEdit(user)}
+                    onaccess={() => toggleAccess(user)}
+                    ondelete={() => askDelete(user)}
+                  />
+                </td>
+              </tr>
+            {:else}
+              <tr>
+                <td colspan="6" class="app-users-page__empty">No one matches.</td>
+              </tr>
+            {/each}
+            {/if}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="app-users-page__roles">
+        <Disclosure label="What each role can do">
+          <dl>
+            {#each ROLES as role (role)}
+              <dt>{ROLE_LABELS[role]}</dt>
+              <dd>{ROLE_DESCRIPTIONS[role]}</dd>
+            {/each}
+          </dl>
+        </Disclosure>
+      </div>
     {/if}
   </main>
 </div>
+
+<Dialog
+  title="Delete {deleting?.name || deleting?.email || 'this person'}?"
+  bind:open={deleteOpen}
+  closeOnEsc={!deleteBusy}
+  closeOnOutsideClick={!deleteBusy}
+  hasCloseButton={!deleteBusy}
+>
+  <p>
+    {deleting?.email} is removed for good, along with their sign-ins and settings. Their builds stay.
+    To block someone and be able to let them back in, use Remove access instead.
+  </p>
+  {#if deleteError}
+    <p class="app-users-page__error" role="alert">{deleteError}</p>
+  {/if}
+  {#snippet footer()}
+    <div class="app-users-page__dialog-actions">
+      <Button variant="ghost" onclick={() => (deleteOpen = false)} disabled={deleteBusy}>Cancel</Button>
+      <Button color="danger" loading={deleteBusy} onclick={confirmDelete}>Delete</Button>
+    </div>
+  {/snippet}
+</Dialog>
 
 <UserDetailsDialog bind:open={editOpen} user={editing} saving={editSaving} error={editError} onsave={saveDetails} />
 
@@ -462,17 +569,67 @@
     white-space: nowrap;
   }
 
-  /* The amber banner for someone waiting for access. */
+  .app-users-page__dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: .5rem;
+  }
+
+  /* All the requests in one panel, so a pile of them is one block and not one banner each. */
+  .app-users-page__requests {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .5rem;
+    padding: .75rem;
+    border: 1px solid #f0c36d;
+    border-radius: 1rem;
+    background-color: #fff6df;
+  }
+
+  .app-users-page__requests-title {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    margin: 0;
+    padding-inline: .5rem;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  .app-users-page__requests-count {
+    display: inline-grid;
+    place-items: center;
+    min-inline-size: 1.5rem;
+    padding-inline: .375rem;
+    border-radius: 999px;
+    background-color: #b45f06;
+    color: #fff;
+    font-size: .75rem;
+    font-weight: 700;
+    line-height: 1.5rem;
+  }
+
+  .app-users-page__requests-list {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    inline-size: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* One request: a row inside the panel. */
   .app-users-page__pending {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: .75rem 1.5rem;
-    padding: 1rem 1.25rem;
-    border: 1px solid #f0c36d;
-    border-radius: 1rem;
-    background-color: #fff6df;
+    padding: .625rem .75rem;
+    border-radius: .75rem;
+    background-color: #fffdf6;
   }
 
   .app-users-page__pending-text {
@@ -536,7 +693,9 @@
     background-color: #f7f8fa;
   }
 
-  .app-users-page__table td {
+  /* :global because the placeholder rows are drawn by another component, and styles scoped to this page would not reach
+     their cells. Without it they lost this padding, the divider and the alignment, and the rows were shorter. */
+  .app-users-page__table :global(td) {
     padding: .75rem 1rem;
     border-block-start: 1px solid #e6e8ee;
     vertical-align: middle;

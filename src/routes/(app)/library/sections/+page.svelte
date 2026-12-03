@@ -299,6 +299,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>Saved sections - Library - Page Builder</title>
+</svelte:head>
+
 <LibraryPanel tab="sections">
   {#snippet controls()}
     {#if !firstRun}
@@ -376,8 +380,8 @@
     <ul class="app-library-skeleton" aria-busy="true" aria-label="Loading saved sections">
       {#each [0, 1, 2, 3] as row (row)}
         <li class="app-library-skeleton__row">
-          <span class="app-library-skeleton__thumb"></span>
-          <span class="app-library-skeleton__lines"><span></span><span></span></span>
+          <span class="app-skeleton app-library-skeleton__thumb"></span>
+          <span class="app-library-skeleton__lines"><span class="app-skeleton"></span><span class="app-skeleton"></span></span>
         </li>
       {/each}
     </ul>
@@ -439,7 +443,7 @@
     </LibraryEmpty>
   {:else if detailState === "loading"}
     <div class="app-library-detail-skeleton" aria-busy="true" aria-label="Loading the saved section">
-      <span></span><span></span><span></span>
+      <span class="app-skeleton"></span><span class="app-skeleton"></span><span class="app-skeleton"></span>
     </div>
   {:else if detailState === "error"}
     <LibraryEmpty large title="Couldn't load this saved section" description="Check your connection and try again.">
@@ -557,7 +561,6 @@
 <style>
   :root {
     --app-library-muted-color: #5d5d5d;
-    --app-library-skeleton-color: #eceef2;
     --app-library-step-number-bg-color: #2a508f;
   }
 
@@ -613,7 +616,6 @@
   .app-library-detail-skeleton span {
     display: block;
     border-radius: .5rem;
-    background-color: var(--app-library-skeleton-color);
   }
 
   .app-library-dot {

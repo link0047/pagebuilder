@@ -30,13 +30,13 @@
 </script>
 
 <svelte:head>
-  <title>{data.denied ? "Access removed" : "Waiting for approval"} - Page Builder</title>
+  <title>{data.denied ? "No access" : "Waiting for approval"} - Page Builder</title>
 </svelte:head>
 
 <AuthCard
-  title={data.denied ? "Access removed" : "Waiting for approval"}
+  title={data.denied ? "You don't have access" : "Waiting for approval"}
   subtitle={data.denied
-    ? "Your access to Page Builder was removed. Ask an admin if you think this is a mistake."
+    ? "An admin didn't approve your request, or removed your access to Page Builder. Ask an admin if you think this is a mistake."
     : "Your request was sent. An admin needs to approve it before you can use Page Builder."}
 >
   {#snippet icon()}

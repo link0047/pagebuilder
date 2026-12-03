@@ -205,11 +205,18 @@
     height: 100%;
   }
 
-  /* Natural height where the box is auto-sized (stacked, overlay); fills the row in a split */
+  /*
+    The image's own proportions size the box where it is auto-sized (stacked, overlay), and a taller row (a split with
+    tall content) makes it fill the row. The height is auto, with min-height filling the row, and not height: 100%.
+    A percentage height on a replaced element inside an auto-height grid row is resolved before the row's height is
+    known. On a phone it can be worked out from the width and height attributes (1400 x 460 unless the caller says
+    otherwise) instead of the picture itself, which crops it to a strip. min-height: 100% has no such step.
+  */
   .wcag-ui-hero__media :global(img) {
     display: block;
     width: 100%;
-    height: 100%;
+    height: auto;
+    min-height: 100%;
     object-fit: cover;
   }
 

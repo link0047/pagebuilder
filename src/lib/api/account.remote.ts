@@ -25,6 +25,14 @@ export type AccountResult = {
   wrongPassword?: boolean;
 };
 
+// better-auth refuses its sensitive actions (changing a password, signing out other devices) when the session is older
+// than its freshAge (a day by default), answering "Session is not fresh". The person has to sign in again first.
+const SIGN_IN_AGAIN = "For your security, sign out and sign back in first, then try again.";
+function isNotFresh(error: unknown): boolean {
+  const message = (error as { body?: { message?: unknown }; message?: unknown })?.body?.message ?? (error as { message?: unknown })?.message;
+  return typeof message === "string" && message.toLowerCase().includes("not fresh");
+}
+
 export const updateProfile = form(updateProfileSchema, async ({ name }): Promise<AccountResult> => {
   requireAuth();
   const { request } = getRequestEvent();
@@ -58,6 +66,7 @@ export const changePassword = form(changePasswordSchema, async (data): Promise<A
     if (code === "INVALID_PASSWORD") {
       return { ok: false, wrongPassword: true, error: "That isn't your current password." };
     }
+    if (isNotFresh(error)) return { ok: false, error: SIGN_IN_AGAIN };
     console.error("Failed to change password", error);
     return { ok: false, error: "Couldn't change your password. Try again." };
   }
@@ -153,20 +162,28 @@ export const getPasswordChanged = query(async (): Promise<string | null> => {
 
 /** Every device that is signed in as you, newest use first. */
 export const getDevices = query(async (): Promise<Device[]> => {
-  requireAuth();
+  const user = requireAuth();
   const { request } = getRequestEvent();
+
+  // Read from the session table, not auth.api.listSessions: that one counts as a sensitive action and answers
+  // "Session is not fresh" to anyone who signed in more than a day ago, which is most people. Seeing your own devices
+  // is not sensitive. Signing one out still goes through better-auth below.
   const [sessions, current] = await Promise.all([
-    auth.api.listSessions({ headers: request.headers }),
+    sql`
+      SELECT id, "userAgent", "updatedAt"
+      FROM "session"
+      WHERE "userId" = ${user.id} AND "expiresAt" > NOW()
+    `,
     auth.api.getSession({ headers: request.headers }),
   ]);
 
   return sessions
     .map((session) => ({
-      id: session.id,
-      name: describeAgent(session.userAgent),
-      kind: kindOf(session.userAgent),
+      id: session.id as string,
+      name: describeAgent((session.userAgent as string | null) ?? ""),
+      kind: kindOf((session.userAgent as string | null) ?? ""),
       current: session.id === current?.session.id,
-      lastActive: new Date(session.updatedAt).toISOString(),
+      lastActive: new Date(session.updatedAt as string).toISOString(),
     }))
     .sort((a, b) => Number(b.current) - Number(a.current) || b.lastActive.localeCompare(a.lastActive));
 });
@@ -188,6 +205,7 @@ export const signOutDevice = command(signOutDeviceSchema, async ({ id }): Promis
     await auth.api.revokeSession({ body: { token: target.token }, headers: request.headers });
     return { ok: true };
   } catch (error) {
+    if (isNotFresh(error)) return { ok: false, error: SIGN_IN_AGAIN };
     console.error("Failed to sign out a device", error);
     return { ok: false, error: "Couldn't sign that device out. Try again." };
   }
@@ -201,6 +219,7 @@ export const signOutOtherDevices = command(async (): Promise<AccountResult> => {
     await auth.api.revokeOtherSessions({ headers: request.headers });
     return { ok: true };
   } catch (error) {
+    if (isNotFresh(error)) return { ok: false, error: SIGN_IN_AGAIN };
     console.error("Failed to sign out other devices", error);
     return { ok: false, error: "Couldn't sign out your other devices. Try again." };
   }

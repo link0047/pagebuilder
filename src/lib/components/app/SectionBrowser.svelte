@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { getSavedSections } from "#lib/api/saved-sections.remote.ts";
   import { getAppState } from "./app-state.svelte.ts";
   import type { SavedSectionListItem } from "#lib/types/builds.types.ts";
@@ -19,11 +19,13 @@
     onpicksaved?: (id: string) => void | Promise<void>;
     /** Escape was pressed. */
     onclose?: () => void;
+    /** The tab to open on. Read once, when the browser appears. */
+    initialTab?: "sections" | "library";
     /** Focus the search box when it appears. */
     autofocus?: boolean;
   };
 
-  let { sections, onpick, onpicksaved, onclose, autofocus = true }: Props = $props();
+  let { sections, onpick, onpicksaved, onclose, initialTab = "sections", autofocus = true }: Props = $props();
 
   type Tab = "sections" | "library";
   const TABS: { id: Tab; label: string }[] = [
@@ -69,7 +71,7 @@
   }
 
   let rootRef = $state<HTMLElement>();
-  let tab = $state<Tab>("sections");
+  let tab = $state<Tab>(untrack(() => initialTab));
 
   // description, addedOn and thumbnail come from each definition's section block.
   function details(section: SectionInfo) {

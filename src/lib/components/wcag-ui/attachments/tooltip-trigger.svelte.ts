@@ -69,7 +69,9 @@ export function tooltipTrigger(options: TooltipTriggerOptions): Attachment<HTMLE
     anchor.addEventListener("focusout", (event) => {
       if (event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget)) return;
       cancelClose();
-      options.setOpen(false);
+      // Chrome also fires this when the focused trigger is removed from the page, in the middle of Svelte
+      // updating it, where changing state throws (state_unsafe_mutation). A microtask runs right after.
+      queueMicrotask(() => options.setOpen(false));
     }, { signal });
 
     // Add this tooltip's id to aria-describedby, keeping whatever else is there.

@@ -2,14 +2,16 @@ import { query, command } from "$app/server";
 import { error } from "@sveltejs/kit";
 import { sql } from "#lib/server/database/index.js";
 import { requireCan } from "#lib/server/session.js";
+import { watchHealth } from "#lib/server/live.ts";
 import { withErrors } from "#lib/server/errors.js";
 import {
+  deleteUserSchema,
   resolveAccessRequestSchema,
   setUserAccessSchema,
   setUserDetailsSchema,
   setUserRoleSchema,
 } from "#lib/schema/users.js";
-import { parseRole, type ManagedUser, type UserStatus } from "#lib/types/roles.types.js";
+import { parseRole, type AccessRequest, type ManagedUser, type UserStatus } from "#lib/types/roles.types.js";
 
 // Everything here is for admins. requireCan("manageUsers") runs first in every function.
 
@@ -151,4 +153,81 @@ export const getPendingCount = query(async (): Promise<number> => {
   requireCan("manageUsers");
   const [row] = await sql`SELECT COUNT(*)::int AS count FROM "user" WHERE status = 'pending'`;
   return (row?.count as number) ?? 0;
+});
+
+/**
+ * Deletes a person for good: their sign-ins and settings go with them. Their builds stay, listed as written by
+ * nobody. Meant for accounts that should not exist (a test, a mistake, someone who left); Remove access is the
+ * reversible one. Nobody can delete themselves, and the last admin can't be deleted.
+ */
+export const deleteUser = command(deleteUserSchema, async ({ userId }) => {
+  const admin = requireCan("manageUsers") as { id: string };
+  return withErrors("Failed to delete the user", async () => {
+    if (admin.id === userId) error(400, "You can't delete your own account.");
+
+    const [target] = await sql`SELECT role FROM "user" WHERE id = ${userId}`;
+    if (!target) error(404, "That person wasn't found");
+    if (target.role === "admin" && !(await anotherAdminExists(userId))) {
+      error(409, "Make someone else an admin first. There must always be one.");
+    }
+
+    try {
+      await sql.transaction([
+        sql`DELETE FROM "session" WHERE "userId" = ${userId}`,
+        sql`DELETE FROM "account" WHERE "userId" = ${userId}`,
+        sql`DELETE FROM "user" WHERE id = ${userId}`,
+      ]);
+    } catch (cause) {
+      // 23503: something still points at this person and can't let go of them.
+      if ((cause as { code?: string })?.code === "23503") {
+        error(409, "This person still has work attached to them. Remove their access instead.");
+      }
+      throw cause;
+    }
+    return { ok: true };
+  });
+});
+
+// How often the live list of requests looks again. The list is a handful of rows, so it is compared in full.
+const REQUESTS_POLL_MS = 5_000;
+const sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Everyone waiting for access, streamed to admins. It feeds the badge on Users, the bell and the Users page, so a
+ * new request shows without a refresh and an answered one disappears everywhere. Each value is the whole list.
+ */
+export const watchAccessRequests = query.live(async function* (): AsyncGenerator<AccessRequest[]> {
+  requireCan("manageUsers");
+
+  const health = watchHealth("access requests");
+  let last: string | null = null;
+  while (true) {
+    try {
+      const rows = await sql`
+        SELECT u.id, u.name, u.email, u."createdAt" AS created_at, p.requested_team, p.requested_brands
+        FROM "user" u
+        LEFT JOIN user_profiles p ON p.user_id = u.id
+        WHERE u.status = 'pending'
+        ORDER BY u."createdAt", u.id
+      `;
+      const requests: AccessRequest[] = rows.map((row) => ({
+        id: row.id as string,
+        name: (row.name as string) ?? "",
+        email: row.email as string,
+        createdAt: new Date(row.created_at as string).toISOString(),
+        requestedTeam: (row.requested_team as string | null) ?? null,
+        requestedBrands: ((row.requested_brands as string[] | null) ?? []).filter(Boolean),
+      }));
+
+      const fingerprint = JSON.stringify(requests);
+      if (fingerprint !== last) {
+        last = fingerprint;
+        yield requests;
+      }
+      health.succeeded();
+    } catch (error) {
+      health.failed(error);
+    }
+    await sleepFor(health.delay(REQUESTS_POLL_MS));
+  }
 });

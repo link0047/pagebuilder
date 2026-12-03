@@ -11,7 +11,7 @@ import type { BuildType } from "#lib/schema/builds.ts";
 import type { BrandId, BuildStatus } from "#lib/types/builds.types.ts";
 import type { PartialComponentNode } from "./component-registry";
 import type { User } from "better-auth";
-import { parseRole, roleCan, type Capability, type Role } from "#lib/types/roles.types.js";
+import { parseRole, roleCan, type AccessRequest, type Capability, type Role } from "#lib/types/roles.types.js";
 import type { Preferences } from "#lib/types/settings.types.js";
 
 import { getContext, setContext } from "svelte";
@@ -89,6 +89,7 @@ class AppState {
   #preferences = $state.raw<Preferences | null>(null);
   // Access requests waiting for an admin. Shown on the Users item, and kept current by the Users page.
   #pendingRequests = $state(0);
+  #accessRequests = $state.raw<AccessRequest[]>([]);
   #userResolved = $state(false);
   #lastSavedAt = $state<Date | null>(null);
   #statusMessage = $state<string | null>(null);
@@ -341,6 +342,16 @@ class AppState {
 
   setPendingRequests(count: number): void {
     this.#pendingRequests = Math.max(0, count);
+  }
+
+  /** Who is waiting for access, from the live list. Admins only. Also sets the count on the Users item. */
+  get accessRequests(): AccessRequest[] {
+    return this.#accessRequests;
+  }
+
+  setAccessRequests(requests: AccessRequest[]): void {
+    this.#accessRequests = requests;
+    this.#pendingRequests = requests.length;
   }
 
   get preferences(): Preferences | null {

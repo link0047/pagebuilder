@@ -54,10 +54,21 @@
       const selectedTop = appState.selectedComponentPath?.[0];
       insertIndex = selectedTop !== undefined ? selectedTop + 1 : topLevel.length;
     }
+    // Opened some other way next time (the empty preview's button), it starts on Sections again.
+    if (!open) pickerTab = "sections";
     wasOpen = open;
   });
 
+  // Which tab the picker opens on: the Library tab from Insert from the library, Sections otherwise.
+  let pickerTab = $state<"sections" | "library">("sections");
+
   function openPicker() {
+    pickerTab = "sections";
+    picker.open = true;
+  }
+
+  function openLibrary() {
+    pickerTab = "library";
     picker.open = true;
   }
 
@@ -92,7 +103,7 @@
 </svelte:head>
 
 {#if picker.open && !appState.isReadOnly}
-  <SectionPicker {sections} {insertOptions} bind:insertIndex onpick={addSection} onpicksaved={addSaved} onclose={closePicker} />
+  <SectionPicker {sections} {insertOptions} bind:insertIndex initialTab={pickerTab} onpick={addSection} onpicksaved={addSaved} onclose={closePicker} />
 {:else}
   <AppSidebarHeader title="Page structure">
     {#snippet action()}
@@ -132,7 +143,7 @@
             <Icon size="1rem"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" /></Icon>
             Add section
           </Button>
-          <Button variant="ghost" color="primary" size="sm" disabled title="Coming soon">
+          <Button variant="ghost" color="primary" size="sm" onclick={openLibrary}>
             <Icon size="1rem"><use href="#library" /></Icon>
             Insert from the library
           </Button>

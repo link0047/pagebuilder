@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "./skeleton.css";
   type Props = {
     /** How many placeholder rows. */
     count?: number;
@@ -16,44 +17,25 @@
   <tr aria-hidden="true">
     <td>
       <div class="app-user-skeleton__person">
-        <span class="app-user-skeleton app-user-skeleton__avatar"></span>
+        <span class="app-skeleton app-user-skeleton__avatar"></span>
         <span class="app-user-skeleton__lines">
-          <span class="app-user-skeleton app-user-skeleton__line" style:width="{widthAt(index)}%"></span>
-          <span class="app-user-skeleton app-user-skeleton__line app-user-skeleton__line--short"></span>
+          <span class="app-skeleton app-user-skeleton__line" style:width="{widthAt(index)}%"></span>
+          <span class="app-skeleton app-user-skeleton__line app-user-skeleton__line--short"></span>
         </span>
       </div>
     </td>
-    <td><span class="app-user-skeleton app-user-skeleton__pill"></span></td>
-    <td><span class="app-user-skeleton app-user-skeleton__pill app-user-skeleton__pill--wide"></span></td>
-    <td><span class="app-user-skeleton app-user-skeleton__select"></span></td>
-    <td><span class="app-user-skeleton app-user-skeleton__line app-user-skeleton__line--cell"></span></td>
-    <td><span class="app-user-skeleton app-user-skeleton__action"></span></td>
+    <td><span class="app-skeleton app-user-skeleton__pill"></span></td>
+    <td><span class="app-skeleton app-user-skeleton__pill app-user-skeleton__pill--wide"></span></td>
+    <td><span class="app-skeleton app-user-skeleton__select"></span></td>
+    <td><span class="app-skeleton app-user-skeleton__line app-user-skeleton__line--cell"></span></td>
+    <td><span class="app-skeleton app-user-skeleton__action"></span></td>
   </tr>
 {/each}
 
 <style>
   /* ── Variables ── */
   :root {
-    --app-user-skeleton-bg-color: #e8ebf2;
-    --app-user-skeleton-highlight-color: #f5f7fb;
-    --app-user-skeleton-radius: .375rem;
-    --app-user-skeleton-duration: 1.4s;
     --app-user-skeleton-line-height: .875rem;
-  }
-
-  /* ── Base ── */
-  .app-user-skeleton {
-    display: block;
-    border-radius: var(--app-user-skeleton-radius);
-    background-color: var(--app-user-skeleton-bg-color);
-    background-image: linear-gradient(
-      90deg,
-      var(--app-user-skeleton-bg-color) 25%,
-      var(--app-user-skeleton-highlight-color) 50%,
-      var(--app-user-skeleton-bg-color) 75%
-    );
-    background-size: 200% 100%;
-    animation: app-user-skeleton-shimmer var(--app-user-skeleton-duration) ease-in-out infinite;
   }
 
   .app-user-skeleton__person {
@@ -73,8 +55,9 @@
   /* ── Elements ── */
   .app-user-skeleton__avatar {
     flex: none;
-    width: 2.5rem;
-    height: 2.5rem;
+    /* The same size as the real avatar (md, 48px), which is what sets the height of a row. */
+    width: 3rem;
+    height: 3rem;
     border-radius: 50%;
   }
 
@@ -112,15 +95,4 @@
     border-radius: .5rem;
   }
 
-  @keyframes app-user-skeleton-shimmer {
-    from { background-position: 100% 0; }
-    to { background-position: -100% 0; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .app-user-skeleton {
-      animation: none;
-      background-image: none;
-    }
-  }
 </style>

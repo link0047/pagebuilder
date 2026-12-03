@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { getBuild, getBuildHead, getBuildList, updateBuild } from "#lib/api/builds.remote.ts";
+  import { getBuild, getBuildHead, getBuildList, updateBuild, watchBuildList } from "#lib/api/builds.remote.ts";
   import {
     archiveBuildAction,
     deleteBuildAction,
@@ -11,7 +11,7 @@
     restoreBuildAction,
   } from "#lib/api/builds.actions.ts";
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
-  import { filtersFromParams, filtersToParams, type StartingPoint } from "#lib/components/app/build-filters.ts";
+  import { filtersFromParams, filtersToParams, VIEWER_SCOPES, type StartingPoint } from "#lib/components/app/build-filters.ts";
   import { savePreference } from "#lib/api/settings.remote.js";
   import type { Filters, SortKey } from "#lib/components/app/build-filters.ts";
   import type { Build, BuildAction, ViewMode } from "#lib/components/app/build.types.ts";
@@ -66,6 +66,33 @@
     }
   }
 
+  // ── Live updates ──
+  // The server streams the list whenever something in it changes: a lock taken or let go, a status, a name, a new
+  // picture, a build added or removed. Each value is the whole list, so the latest one simply replaces `items` and
+  // nobody has to refresh. It waits for the first load, which is what the page shows meanwhile.
+  $effect(() => {
+    const iterator = (watchBuildList() as unknown as AsyncIterable<BuildListItem[]>)[Symbol.asyncIterator]();
+    let closed = false;
+
+    (async () => {
+      try {
+        while (!closed) {
+          const next = await iterator.next();
+          if (next.done || closed) break;
+          if (untrack(() => loadState) === "ready") items = next.value;
+        }
+      } catch (error) {
+        if (!closed) console.error("Live updates for the builds list stopped:", error);
+      }
+    })();
+
+    // Leaving the page closes the stream, so the server stops checking for it.
+    return () => {
+      closed = true;
+      void iterator.return?.();
+    };
+  });
+
   // The database row, in the shape BuildManager takes.
   function toBuild(row: BuildListItem): Build {
     return {
@@ -92,7 +119,13 @@
     };
   }
 
-  const builds = $derived(items.map(toBuild));
+  // Someone who can't edit has no builds of their own and no templates to start from, so those tabs are left out, and
+  // so are deleted builds, which only Restore could act on.
+  // Until the person is known (a moment after a reload) the page assumes they can, so editors don't see the tabs
+  // change.
+  const canEdit = $derived(!appState.userResolved || appState.can("edit"));
+  const scopes = $derived(canEdit ? undefined : VIEWER_SCOPES);
+  const builds = $derived(items.filter((row) => canEdit || !row.deleted_at).map(toBuild));
   const byId = $derived(new Map(items.map((row) => [row.id, row])));
 
   const currentUser = $derived(appState.user?.name ?? "");
@@ -113,7 +146,11 @@
     sort: appState.preferences?.buildsSort ?? "updated",
     brand: appState.preferences?.defaultBrandFilter ?? "all",
   };
-  const initial = filtersFromParams(new URLSearchParams(page.url.search), start);
+  const initial = filtersFromParams(
+    new URLSearchParams(page.url.search),
+    start,
+    !appState.userResolved || appState.can("edit") ? undefined : VIEWER_SCOPES,
+  );
 
   let filters = $state<Filters>(initial.filters);
   let sort = $state<SortKey>(initial.sort);
@@ -357,6 +394,8 @@
     bind:viewMode
     onaction={handleAction}
     onnewbuild={() => (isNewBuildOpen = true)}
+    canCreate={canEdit}
+    {scopes}
     onfromtemplate={() => (filters = { ...filters, scope: "templates" })}
   />
 </main>

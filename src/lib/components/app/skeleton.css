@@ -1,0 +1,54 @@
+/*
+  The one look for every loading placeholder in the app.
+  Add the app-skeleton class to a block and give it a size that matches the real thing.
+  Text placeholders use app-skeleton-text, which takes the line box of the text it stands in for.
+*/
+:root {
+  --app-skeleton-bg-color: #e8ebf2;
+  --app-skeleton-highlight-color: #f5f7fb;
+  --app-skeleton-radius: .375rem;
+  --app-skeleton-duration: 1.4s;
+}
+
+.app-skeleton {
+  display: block;
+  border-radius: var(--app-skeleton-radius);
+  background-color: var(--app-skeleton-bg-color);
+  background-image: linear-gradient(
+    90deg,
+    var(--app-skeleton-bg-color) 25%,
+    var(--app-skeleton-highlight-color) 50%,
+    var(--app-skeleton-bg-color) 75%
+  );
+  background-size: 200% 100%;
+  animation: app-skeleton-shimmer var(--app-skeleton-duration) ease-in-out infinite;
+}
+
+/* A bar of text. Set font-size to the real text's size; it centres in the same line box the real text has. */
+.app-skeleton-text {
+  block-size: .75em;
+  margin-block: calc((1lh - .75em) / 2);
+}
+
+.app-skeleton-text--title { font-size: 1rem; }
+.app-skeleton-text--hint { font-size: .875rem; }
+.app-skeleton-text--meta { font-size: .8125rem; }
+
+@keyframes app-skeleton-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-skeleton {
+    animation: none;
+    background-image: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .app-skeleton {
+    background: GrayText;
+    opacity: .35;
+  }
+}

@@ -17,6 +17,7 @@ import {
 import { syncUsages } from "#lib/server/builds/usages.js";
 import { recordVersion, recordStatusVersion } from "#lib/server/builds/versions.js";
 import { recordActivity } from "#lib/server/activity.js";
+import { watchHealth } from "#lib/server/live.ts";
 import {
   createBuildSchema,
   deleteBuildSchema,
@@ -64,6 +65,62 @@ export const getBuildList = query(listBuildsSchema, async ({ cursor, limit = DEF
     ORDER BY b.created_at DESC, b.id DESC
     LIMIT ${limit}
   `) as unknown as BuildListItem[];
+});
+
+// ---- Live list ----
+// Streams the list the builds page shows. Every value is the whole list, never a change to apply, because a live
+// query keeps only the latest pending value when the browser reads slower than the server yields.
+// Each pass asks the database for one short fingerprint of everything that is shown (including whether each lock is
+// still live, which changes with the clock and not with any row) and sends the list only when the fingerprint moves.
+// The first value goes out straight away. Cost: one small query every LIVE_POLL_MS for each open builds page.
+const LIVE_POLL_MS = 5_000;
+// The same cap the builds page loads with.
+const LIVE_MAX_BUILDS = 1000;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export const watchBuildList = query.live(async function* () {
+  requireAuth();
+
+  const health = watchHealth("build list");
+  let last: string | null = null;
+  while (true) {
+    try {
+      const [{ fingerprint }] = await sql`
+        SELECT COALESCE(md5(string_agg(
+          ROW(
+            b.id, b.version, b.updated_at, b.name, b.status, b.brand, b.thumbnail_url, b.locked_by,
+            (b.locked_by IS NOT NULL AND b.locked_at >= NOW() - (${LOCK_STALE_INTERVAL})::interval),
+            b.archived_at, b.deleted_at, b.goes_live_at, b.last_copied_to_cms_at, b.cms_copied_version, b.is_template
+          )::text,
+          ',' ORDER BY b.id
+        )), '') AS fingerprint
+        FROM (
+          SELECT
+            id, version, updated_at, name, status, brand, thumbnail_url, locked_by, locked_at, archived_at, deleted_at,
+            goes_live_at, last_copied_to_cms_at, cms_copied_version, is_template
+          FROM builds
+          WHERE deleted_at IS NULL OR deleted_at > NOW() - INTERVAL '30 days'
+          ORDER BY created_at DESC, id DESC
+          LIMIT ${LIVE_MAX_BUILDS}
+        ) b
+      `;
+
+      if (fingerprint !== last) {
+        last = fingerprint;
+        yield (await sql`
+          ${buildListSelect}
+          WHERE (b.deleted_at IS NULL OR b.deleted_at > NOW() - INTERVAL '30 days')
+          ORDER BY b.created_at DESC, b.id DESC
+          LIMIT ${LIVE_MAX_BUILDS}
+        `) as unknown as BuildListItem[];
+      }
+      health.succeeded();
+    } catch (error) {
+      // A database hiccup shouldn't end the stream. The next pass tries again, more slowly while it keeps failing.
+      health.failed(error);
+    }
+    await sleep(health.delay(LIVE_POLL_MS));
+  }
 });
 
 export const getUserBuilds = query(

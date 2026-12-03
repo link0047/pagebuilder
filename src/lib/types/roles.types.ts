@@ -64,3 +64,14 @@ export type ManagedUser = {
   requestedTeam: string | null;
   requestedBrands: string[];
 };
+
+/** Someone waiting for access, as the live list of requests sends it. */
+export type AccessRequest = {
+  id: string;
+  name: string;
+  email: string;
+  /** ISO time the account was created, which is when the request was made. */
+  createdAt: string;
+  requestedTeam: string | null;
+  requestedBrands: string[];
+};

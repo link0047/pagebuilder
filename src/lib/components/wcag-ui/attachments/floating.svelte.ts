@@ -191,7 +191,9 @@ export function floating(options: FloatingOptions): Attachment<HTMLElement> {
       // "manual": dismissal is ours, so it behaves the same as the portal strategy.
       element.setAttribute("popover", "manual");
       element.addEventListener("toggle", (event) => {
-        if ((event as ToggleEvent).newState === "closed" && options.open()) options.setOpen(false);
+        // Removing a shown popover closes it from inside Svelte's update, where changing state throws
+        // (state_unsafe_mutation), so the change waits for a microtask.
+        if ((event as ToggleEvent).newState === "closed") queueMicrotask(() => { if (options.open()) options.setOpen(false); });
       }, { signal: controller.signal });
     }
 

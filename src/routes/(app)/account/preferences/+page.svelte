@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getSettings, savePreference } from "#lib/api/settings.remote.js";
-  import { DEFAULT_PREFERENCES, PREVIEW_SIZES, type Preferences } from "#lib/types/settings.types.js";
-  import { BRAND_IDS } from "#lib/types/builds.types.js";
+  import { getSettings, savePreference } from "#lib/api/settings.remote.ts";
+  import { DEFAULT_PREFERENCES, PREVIEW_SIZES, type Preferences } from "#lib/types/settings.types.ts";
+  import { BRAND_IDS } from "#lib/types/builds.types.ts";
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
   import Button from "#lib/components/wcag-ui/Button.svelte";
   import SelectField from "#lib/components/app/SelectField.svelte";
@@ -32,12 +32,16 @@
 
   onMount(loadSettings);
 
-  // One row per switch: the saved key, what the person sees, and what it explains.
+  // One row per switch: the saved key, what the person sees, and what it explains. `editing` marks the ones that only
+  // matter to someone who can edit (a Viewer neither saves builds nor starts new ones).
   const SWITCHES = [
-    { key: "autoSave", label: "Auto-save", description: "Save changes automatically as you edit." },
-    { key: "checkBeforeCopy", label: "Check for issues before Copy code", description: "Flags missing alt text and broken links." },
-    { key: "datePrefixBuildNames", label: "Start new build names with today's date", description: "For example, 10.06.26 followed by your title." },
+    { key: "autoSave", label: "Auto-save", description: "Save changes automatically as you edit.", editing: true },
+    { key: "checkBeforeCopy", label: "Check for issues before Copy code", description: "Flags missing alt text and broken links.", editing: false },
+    { key: "datePrefixBuildNames", label: "Start new build names with today's date", description: "For example, 10.06.26 followed by your title.", editing: true },
   ] as const;
+
+  const canEdit = $derived(!appState.userResolved || appState.can("edit"));
+  const switches = $derived(SWITCHES.filter((item) => canEdit || !item.editing));
 
   const BRAND_LABELS: Record<(typeof BRAND_IDS)[number], string> = { spencers: "Spencer's", spirit: "Spirit" };
   const PREVIEW_LABELS = { desktop: "Desktop", tablet: "Tablet", mobile: "Mobile" } as const;
@@ -75,7 +79,7 @@
       <p class="app-preferences__intro">Changes here apply right away.</p>
 
       <div class="app-preferences__list">
-        {#each SWITCHES as item (item.key)}
+        {#each switches as item (item.key)}
           <SettingRow status={saver.statusFor(item.key)}>
             <SwitchField
               size="lg"

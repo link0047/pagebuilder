@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "#lib/components/app/skeleton.css";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import Button from "#lib/components/wcag-ui/Button.svelte";
@@ -20,6 +21,9 @@
 
   const RECENT_COUNT = 3;
 
+  // A Viewer can open builds to look at them, but not edit or create any.
+  const canEdit = $derived(!appState.userResolved || appState.can("edit"));
+
   let loadState = $state<"loading" | "ready" | "error">("loading");
   let recent = $state<BuildListItem[]>([]);
   let openingId = $state<string | null>(null);
@@ -40,7 +44,7 @@
 
   // A failed load falls back to the plain "no build open" screen, so only an empty,
   // successful result means the person has never made a build.
-  const isFirstRun = $derived(loadState === "ready" && recent.length === 0);
+  const isFirstRun = $derived(canEdit && loadState === "ready" && recent.length === 0);
 
   const relative = new Intl.RelativeTimeFormat("en-US", { numeric: "auto", style: "short" });
 
@@ -94,7 +98,9 @@
       {:else}
         <h1 id="app-editor-empty-title" class="app-editor-empty__title">No build open</h1>
         <p class="app-editor-empty__text">
-          The editor shows one build at a time. Open one from your list, or start a new build.
+          {canEdit
+            ? "The editor shows one build at a time. Open one from your list, or start a new build."
+            : "The editor shows one build at a time. Open one from the list of builds to look at it."}
         </p>
         <div class="app-editor-empty__actions">
           <Button color="primary" onclick={() => goto("/builds")}>Open a build</Button>
@@ -112,13 +118,13 @@
               <ul class="app-editor-empty__list" aria-hidden="true">
                 {#each [0, 1, 2] as placeholder (placeholder)}
                   <li class="app-editor-empty__row">
-                    <span class="app-editor-empty__thumb app-editor-empty__skeleton"></span>
+                    <span class="app-skeleton app-editor-empty__thumb"></span>
                     <div class="app-editor-empty__row-text">
-                      <span class="app-editor-empty__skeleton app-editor-empty__skeleton--name"></span>
-                      <span class="app-editor-empty__skeleton app-editor-empty__skeleton--meta"></span>
+                      <span class="app-skeleton app-editor-empty__skeleton--name"></span>
+                      <span class="app-skeleton app-editor-empty__skeleton--meta"></span>
                     </div>
-                    <span class="app-editor-empty__skeleton app-editor-empty__skeleton--pill"></span>
-                    <span class="app-editor-empty__skeleton app-editor-empty__skeleton--button"></span>
+                    <span class="app-skeleton app-editor-empty__skeleton--pill"></span>
+                    <span class="app-skeleton app-editor-empty__skeleton--button"></span>
                   </li>
                 {/each}
               </ul>
@@ -127,6 +133,7 @@
             <ul class="app-editor-empty__list">
               {#each recent as build (build.id)}
                 {@const lockedByOther = build.lock_active && !!build.locked_by && build.locked_by !== appState.user?.id}
+                {@const viewOnly = lockedByOther || !canEdit}
                 <li class="app-editor-empty__row">
                   {#if build.thumbnail_url}
                     <img class="app-editor-empty__thumb" src={build.thumbnail_url} alt="" width="40" height="40" />
@@ -146,8 +153,10 @@
                   </div>
 
                   <span class="app-editor-empty__status">{build.status}</span>
-                  {#if lockedByOther}
-                    <span class="app-editor-empty__lock">{build.locked_by_name} is editing</span>
+                  {#if viewOnly}
+                    {#if lockedByOther}
+                      <span class="app-editor-empty__lock">{build.locked_by_name} is editing</span>
+                    {/if}
                     <Button
                       variant="outlined"
                       color="neutral"
@@ -155,7 +164,7 @@
                       loading={openingId === build.id}
                       onclick={() => open(build, { viewOnly: true })}
                     >
-                      View only<span class="app-editor-empty__sr"> {build.name}</span>
+                      {lockedByOther ? "View only" : "View"}<span class="app-editor-empty__sr"> {build.name}</span>
                     </Button>
                   {:else}
                     <Button
@@ -301,6 +310,11 @@
     border-block-start: 1px solid var(--app-editor-empty-border-color);
   }
 
+  /* The real thumbnail sets its own background; a placeholder keeps the shared one. */
+  .app-editor-empty__thumb.app-skeleton {
+    background-color: var(--app-skeleton-bg-color);
+  }
+
   .app-editor-empty__thumb {
     flex: none;
     width: 2.5rem;
@@ -362,25 +376,10 @@
   }
 
   /* Placeholders match the real row's sizes so nothing jumps when the builds arrive. */
-  .app-editor-empty__skeleton {
-    display: block;
-    border-radius: .375rem;
-    background-color: var(--app-editor-empty-border-color);
-    animation: app-editor-empty-pulse 1.4s ease-in-out infinite;
-  }
-
   .app-editor-empty__skeleton--name { width: 55%; height: .8125rem; }
   .app-editor-empty__skeleton--meta { width: 75%; height: .75rem; }
   .app-editor-empty__skeleton--pill { width: 3.25rem; height: 1.25rem; border-radius: 999px; }
   .app-editor-empty__skeleton--button { width: 3.75rem; height: 2rem; border-radius: .5rem; }
-
-  @keyframes app-editor-empty-pulse {
-    50% { opacity: .45; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .app-editor-empty__skeleton { animation: none; }
-  }
 
   .app-editor-empty__sr {
     position: absolute;

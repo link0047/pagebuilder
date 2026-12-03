@@ -5,6 +5,7 @@
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
   import Button from "#lib/components/wcag-ui/Button.svelte";
   import Icon from "#lib/components/wcag-ui/Icon.svelte";
+  import ActivitySkeleton from "#lib/components/app/account/ActivitySkeleton.svelte";
   import { getAccountContext } from "#lib/components/app/account/account-context.ts";
 
   const appState = getAppState();
@@ -117,7 +118,7 @@
       {activityError} <Button variant="link" onclick={() => loadActivity(activity !== null)}>Try again</Button>
     </p>
   {:else if !activity}
-    <p class="app-account-page__hint" role="status">Loading…</p>
+    <ActivitySkeleton />
   {:else if activity.length === 0}
     <p class="app-account-page__hint">
       {activityCounts.all === 0

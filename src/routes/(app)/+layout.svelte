@@ -31,11 +31,12 @@
   import SaveAsTemplateDialog, { type TemplateSource } from "#lib/components/app/library/SaveAsTemplateDialog.svelte";
   import { EDIT_RESETS_STATUS, type BrandId, type BuildStatus } from "#lib/types/builds.types.ts";
   import type { AppNotification } from "#lib/types/notifications.types.ts";
+  import type { AccessRequest } from "#lib/types/roles.types.ts";
 
   import { copyToClipboard } from "#lib/utils/clipboard.ts";
   import { logCopy } from "#lib/api/account.remote.js";
   import { getSettings } from "#lib/api/settings.remote.js";
-  import { getPendingCount } from "#lib/api/users.remote.js";
+  import { getPendingCount, watchAccessRequests } from "#lib/api/users.remote.js";
   import { checkLinks } from "#lib/api/link-check.remote.js";
   import { MAX_LINKS } from "#lib/schema/link-check.js";
   import CopyCheckDialog, { type CopyCheckReport } from "#lib/components/app/CopyCheckDialog.svelte";
@@ -51,10 +52,22 @@
   import { createBuild, updateBuild, uploadThumbnail, setBuildThumbnail, setBuildStatus, reportThumbnailFailure } from "#lib/api/builds.remote.ts";
   import { duplicateBuildAction, openBuildAction } from "#lib/api/builds.actions.ts";
   import { refreshLock, releaseLock } from "#lib/api/build-locks.remote.ts";
+  import { createHandoff } from "#lib/components/app/handoff.svelte.ts";
+  import HandoffRequests from "#lib/components/app/HandoffRequests.svelte";
+  import TakeOverDialog from "#lib/components/app/TakeOverDialog.svelte";
+  import BuildLostDialog from "#lib/components/app/BuildLostDialog.svelte";
 
   let { children }: LayoutProps = $props();
 
   const appState = setAppState();
+
+  // Asking to edit a build someone else is editing, answering such a request, and an admin taking one over.
+  // The functions it calls are hoisted, so they can be written further down.
+  const handoff = createHandoff(appState, {
+    flushSave: flushSaveForHandoff,
+    openAsEditor: openAsEditorForHandoff,
+    notify: (message) => notify(message)
+  });
 
   // How long after the last change an auto-save waits.
   const AUTOSAVE_DELAY_MS = 3000;
@@ -130,8 +143,21 @@
   let tabletButtonRef = $state<HTMLLabelElement>();
   let mobileButtonRef = $state<HTMLLabelElement>();
 
-  // Nothing feeds this yet: there is no notifications table or endpoint. Pass real rows here when there is.
-  let notifications = $state<AppNotification[]>([]);
+  // There is no notifications table yet. For admins, each person waiting for access is a notification, built from the
+  // live list of requests (below), so it comes and goes as requests are made and answered. "Read" lasts until the
+  // page is reloaded.
+  let readNotificationIds = $state<string[]>([]);
+  const notifications = $derived<AppNotification[]>(
+    appState.accessRequests.map((request) => ({
+      id: `access:${request.id}`,
+      kind: "approval",
+      actor: request.name || request.email,
+      text: "is waiting for access",
+      createdAt: request.createdAt,
+      read: readNotificationIds.includes(`access:${request.id}`),
+      actions: [{ id: "review", label: "Review request", primary: true }],
+    })),
+  );
 
   const userQuery = await getUser();
   appState.setUser(userQuery);
@@ -143,6 +169,31 @@
     const waiting = await getPendingCount().catch(() => 0);
     appState.setPendingRequests(waiting);
   }
+  // Admins also get the requests themselves, live: a new one lights the Users item and the bell, an answered one clears.
+  $effect(() => {
+    if (!appState.can("manageUsers")) return;
+
+    const iterator = (watchAccessRequests() as unknown as AsyncIterable<AccessRequest[]>)[Symbol.asyncIterator]();
+    let closed = false;
+
+    (async () => {
+      try {
+        while (!closed) {
+          const next = await iterator.next();
+          if (next.done || closed) break;
+          appState.setAccessRequests(next.value);
+        }
+      } catch (error) {
+        if (!closed) console.error("Live access requests stopped:", error);
+      }
+    })();
+
+    return () => {
+      closed = true;
+      void iterator.return?.();
+    };
+  });
+
   // From the app state, so renaming yourself on My account updates the menu without a reload.
   const userName = $derived(appState.user?.name ?? userQuery.name ?? "");
   const userInitials = $derived(getInitials(userName));
@@ -476,6 +527,13 @@
 
   /** A short reason for a failure: the HTTP status and message of a failed request, or the error's own message. */
   function describeFailure(error: unknown): string {
+    // The screenshot loads its drawing into an <img>, and a failed load throws the bare error event, which has no
+    // message. Say which kind of address the image had, since a blocked one (a data: address) is a different cause.
+    if (typeof Event !== "undefined" && error instanceof Event) {
+      const src = (error.target as HTMLImageElement | null)?.currentSrc || (error.target as HTMLImageElement | null)?.src || "";
+      const kind = src.startsWith("data:") ? "a data: image" : src.startsWith("blob:") ? "a blob: image" : src ? `an image (${src.slice(0, 120)})` : "an image";
+      return `${kind} would not load (${error.type})`;
+    }
     const failure = error as { status?: number; body?: { message?: string }; message?: string; name?: string };
     const message = failure?.body?.message ?? failure?.message ?? String(error);
     return `${failure?.status ? `${failure.status} ` : ""}${failure?.name && failure.name !== "Error" ? `${failure.name}: ` : ""}${message}`.slice(0, 280);
@@ -653,8 +711,18 @@
   }
 
   // Placeholder: there is nowhere to send an edit request yet.
-  function handleRequestEdit() {
-    notify("Requesting edit access isn't available yet.");
+  // Used by the handoff: save what is unsaved (waiting for a save already under way), and say whether all of it is saved.
+  async function flushSaveForHandoff(): Promise<boolean> {
+    for (let waited = 0; isSaving && waited < 5000; waited += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (appState.isDirty) await saveBuild();
+    return !appState.isDirty;
+  }
+
+  async function openAsEditorForHandoff(id: string): Promise<boolean> {
+    const result = await openBuildAction(appState, { id });
+    return result.ok;
   }
 
   // The person editing has let go, so take the lock and reload the build as an editor.
@@ -695,7 +763,13 @@
   }
 
   function handleNotificationAction(notification: AppNotification, actionId: string) {
-    // Wire this to the notification endpoint when there is one.
+    // A request for access: it is answered on the Users page.
+    if (notification.id.startsWith("access:") && actionId === "review") {
+      readNotificationIds = [...new Set([...readNotificationIds, notification.id])];
+      void goto("/users");
+      return;
+    }
+    // Wire the rest to the notification endpoint when there is one.
     console.info("Notification action", notification.id, actionId);
   }
 
@@ -817,11 +891,15 @@
         <Icon size="1rem">
           <use href="#eye" />
         </Icon>
-        View only ·
-        {#if appState.viewOnlyFree}
-          Nobody is editing
-        {:else}
-          {appState.viewOnlyHolder || "Someone"} is editing
+        View only
+        <!-- Someone who can't edit has no use for who is editing, or for asking to. -->
+        {#if appState.can("edit")}
+          ·
+          {#if appState.viewOnlyFree}
+            Nobody is editing
+          {:else}
+            {appState.viewOnlyHolder || "Someone"} is editing
+          {/if}
         {/if}
       </span>
     {:else}
@@ -946,11 +1024,34 @@
       {disabledModes.tablet ? "Expand the preview pane to enable tablet view" : "Tablet"}
     </Tooltip>
     <Tooltip anchor={mobileButtonRef}>Phone</Tooltip>
-    {#if appState.isViewOnly}
+    {#if appState.isViewOnly && appState.can("edit")}
       {#if appState.viewOnlyFree}
         <Button color="primary" onclick={handleTakeOver}>Edit build</Button>
+      {:else if handoff.waiting}
+        <span class="app-header-waiting" role="status">Waiting for {appState.viewOnlyHolder || "them"}…</span>
+        <Button
+          variant="outlined"
+          color="neutral"
+          loading={handoff.busy === "cancel"}
+          disabled={handoff.busy !== null}
+          onclick={() => handoff.cancel()}
+        >
+          Cancel request
+        </Button>
       {:else}
-        <Button color="primary" onclick={handleRequestEdit}>Request to edit</Button>
+        <Button
+          color="primary"
+          loading={handoff.busy === "request"}
+          disabled={handoff.busy !== null || !handoff.holderActive}
+          onclick={() => handoff.request()}
+        >
+          Request to edit
+        </Button>
+      {/if}
+      {#if appState.can("manageUsers") && !appState.viewOnlyFree}
+        <Button variant="outlined" color="neutral" disabled={handoff.busy !== null} onclick={() => (handoff.takeOverOpen = true)}>
+          Take over
+        </Button>
       {/if}
     {/if}
     <Button
@@ -976,7 +1077,7 @@
   {/if}
   <NotificationsMenu
     {notifications}
-    onmarkallread={() => (notifications = notifications.map((n) => ({ ...n, read: true })))}
+    onmarkallread={() => (readNotificationIds = [...new Set([...readNotificationIds, ...notifications.map((n) => n.id)])])}
     onaction={handleNotificationAction}
     onsettings={() => notify("That isn't available yet.")}
   />
@@ -1038,6 +1139,20 @@
 
 <CopyCheckDialog bind:open={copyCheckOpen} report={copyCheckReport} oncopy={copyAfterCheck} />
 
+<HandoffRequests {handoff} buildName={appState.buildName ?? ""} />
+
+<TakeOverDialog
+  bind:open={handoff.takeOverOpen}
+  holder={appState.viewOnlyHolder}
+  lastSeen={handoff.lastSeen}
+  taking={handoff.busy === "takeover"}
+  onconfirm={() => handoff.takeOver()}
+/>
+
+{#if handoff.lost}
+  <BuildLostDialog lost={handoff.lost} ondismiss={() => handoff.dismissLost()} />
+{/if}
+
 <!-- Always mounted, so opening it slides in instead of appearing already open. -->
 <BuildSettingsSheet
   bind:open={settingsOpen}
@@ -1094,14 +1209,17 @@
       {/snippet}
       Builds
     </NavigationRailItem>
-    <NavigationRailItem href="/library" active={activeRoute === "library"}>
-      {#snippet icon()}
-        <Icon>
-          <use href="#library" />
-        </Icon>
-      {/snippet}
-      Library
-    </NavigationRailItem>
+    <!-- The Library is for reusing sections and templates in a build, so it is left out for someone who can't edit. -->
+    {#if appState.can("edit")}
+      <NavigationRailItem href="/library" active={activeRoute === "library"}>
+        {#snippet icon()}
+          <Icon>
+            <use href="#library" />
+          </Icon>
+        {/snippet}
+        Library
+      </NavigationRailItem>
+    {/if}
     {#if appState.can("manageUsers")}
       <div class="app-rail-divider" role="separator"></div>
       <NavigationRailItem href="/users" active={activeRoute === "users"} data-sveltekit-preload-data="tap">
@@ -1382,5 +1500,11 @@
     display: flex;
     gap: .75rem;
     flex-direction: row-reverse;
+  }
+
+  .app-header-waiting {
+    color: #5d5d5d;
+    font-size: .875rem;
+    white-space: nowrap;
   }
 </style>

@@ -25,6 +25,8 @@
   const overlay = $derived(appearance === "overlay");
   // A deleted build can only be brought back. Editing, duplicating or deleting it again makes no sense.
   const deleted = $derived(!!build.deletedAt);
+  // Someone who can't edit (a Viewer) can only open a build to look at it, and share its link.
+  const canEdit = $derived(appState.can("edit"));
 
   // The "…" button opens this row's own menu. The Disclosure keeps aria-haspopup, aria-expanded and focus
   // in step, and names the menu after the button.
@@ -36,7 +38,7 @@
   Hidden until the row or card is hovered or has focus inside it, or while its menu is open.
   "View only" is always visible, because it explains why the build can't be edited.
 -->
-<div class={["app-build-actions", `app-build-actions--${appearance}`, (lockedByOther || deleted) && "app-build-actions--pinned"]}>
+<div class={["app-build-actions", `app-build-actions--${appearance}`, (lockedByOther || !canEdit || deleted) && "app-build-actions--pinned"]}>
   {#if deleted}
     <Button
       size="sm"
@@ -56,14 +58,25 @@
       View only
     </Button>
   {:else}
-    <Button
-      size="sm"
-      variant={overlay ? "filled" : "outlined"}
-      color="primary"
-      onclick={() => onaction?.("edit", build)}
-    >
-      Edit
-    </Button>
+    {#if canEdit}
+      <Button
+        size="sm"
+        variant={overlay ? "filled" : "outlined"}
+        color="primary"
+        onclick={() => onaction?.("edit", build)}
+      >
+        Edit
+      </Button>
+    {:else}
+      <Button
+        size="sm"
+        variant={overlay ? "filled" : "outlined"}
+        color={overlay ? "neutral" : "default"}
+        onclick={() => onaction?.("view", build)}
+      >
+        View<span class="app-visually-hidden"> {build.name}</span>
+      </Button>
+    {/if}
     <Button
       bind:ref={moreRef}
       size="sm"
@@ -82,25 +95,29 @@
 
     <!-- Items that open a dialog end in an ellipsis. The same menu opens from a row and from a card. -->
     <AppMenu disclosure={menu} placement="bottom-end" class="app-build-actions__menu">
-      <MenuItem onclick={() => onaction?.("edit", build)}>Edit</MenuItem>
-      <MenuItem onclick={() => onaction?.("duplicate", build)}>Duplicate</MenuItem>
-      <MenuItem onclick={() => onaction?.("settings", build)}>Build settings</MenuItem>
-      <MenuItem onclick={() => onaction?.("share", build)}>Share…</MenuItem>
-      {#if appState.can("manageTemplates")}
-        <MenuItem onclick={() => onaction?.("save-as-template", build)}>Save as template…</MenuItem>
+      {#if canEdit}
+        <MenuItem onclick={() => onaction?.("edit", build)}>Edit</MenuItem>
+        <MenuItem onclick={() => onaction?.("duplicate", build)}>Duplicate</MenuItem>
+        <MenuItem onclick={() => onaction?.("settings", build)}>Build settings</MenuItem>
       {/if}
+      <MenuItem onclick={() => onaction?.("share", build)}>Share…</MenuItem>
+      {#if canEdit}
+        {#if appState.can("manageTemplates")}
+          <MenuItem onclick={() => onaction?.("save-as-template", build)}>Save as template…</MenuItem>
+        {/if}
 
-      <Separator gap="0.25rem" color="var(--app-build-border, #e3e5e8)" />
+        <Separator gap="0.25rem" color="var(--app-build-border, #e3e5e8)" />
 
-      <MenuItem onclick={() => onaction?.(build.archived ? "restore" : "archive", build)}>
-        {build.archived ? "Restore" : "Archive"}
-      </MenuItem>
-      <MenuItem
-        class="app-build-actions__menu-item app-build-actions__menu-item--danger"
-        onclick={() => onaction?.("delete", build)}
-      >
-        Delete
-      </MenuItem>
+        <MenuItem onclick={() => onaction?.(build.archived ? "restore" : "archive", build)}>
+          {build.archived ? "Restore" : "Archive"}
+        </MenuItem>
+        <MenuItem
+          class="app-build-actions__menu-item app-build-actions__menu-item--danger"
+          onclick={() => onaction?.("delete", build)}
+        >
+          Delete
+        </MenuItem>
+      {/if}
     </AppMenu>
   {/if}
 </div>

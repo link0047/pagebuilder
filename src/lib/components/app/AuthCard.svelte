@@ -52,14 +52,15 @@
 <style>
   /* ── Variables ── */
   .app-auth-card {
-    --app-auth-card-top: 50%;
+    --app-auth-card-margin-block-start: clamp(1rem, 6dvh, 4rem);
+    --app-auth-card-margin-block-end: 2rem;
     --app-auth-card-max-width: 26.25rem;
     --app-auth-card-gap: 1rem;
     --app-auth-card-padding-block: 1rem;
     --app-auth-card-padding-inline: 1rem;
     --app-auth-card-bg-color: #fff;
     --app-auth-card-border-radius: .75rem;
-    --app-auth-card-box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    --app-auth-card-box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 12px 40px rgba(0, 0, 0, 0.12);
 
     --app-auth-card-header-gap: .5rem;
     --app-auth-card-header-margin-block-end: 1rem;
@@ -74,11 +75,14 @@
 
   /* ── Base ── */
   .app-auth-card {
-    position: absolute;
-    top: var(--app-auth-card-top);
-    /* Centered with a physical left plus translateX, so this stays physical in RTL pages too */
-    left: 50%;
-    transform: translate(-50%, -50%);
+    /*
+      In the page's flow, not centred with absolute + translate. That kept the card centred, but on a window
+      shorter than the card its top went above the page, where it can't be scrolled to. Now it starts near the top
+      and the page scrolls. Auto inline margins centre it, which stays correct in RTL pages too.
+    */
+    position: relative;
+    margin-inline: auto;
+    margin-block: var(--app-auth-card-margin-block-start) var(--app-auth-card-margin-block-end);
     display: flex;
     flex-flow: column nowrap;
     gap: var(--app-auth-card-gap);
@@ -110,8 +114,16 @@
   .app-auth-card__title,
   .app-auth-card__subtitle {
     margin: 0;
-    line-height: 1;
     user-select: none;
+  }
+
+  .app-auth-card__title {
+    line-height: 1.1;
+  }
+
+  /* A subtitle can wrap onto a second line, so it needs room between lines. */
+  .app-auth-card__subtitle {
+    line-height: 1.4;
   }
 
   .app-auth-card__title {
@@ -132,7 +144,7 @@
   /* ── Layouts ── */
   @media (min-width: 768px) {
     .app-auth-card {
-      --app-auth-card-top: 35%;
+      --app-auth-card-margin-block-start: clamp(2rem, 10dvh, 6rem);
       --app-auth-card-padding-block: 2.5rem;
       --app-auth-card-padding-inline: 2.5rem;
     }

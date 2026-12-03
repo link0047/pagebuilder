@@ -13,6 +13,7 @@
   import PasswordField from "#lib/components/app/PasswordField.svelte";
   import Button from "#lib/components/wcag-ui/Button.svelte";
   import Icon from "#lib/components/wcag-ui/Icon.svelte";
+  import DeviceRowsSkeleton from "#lib/components/app/account/DeviceRowsSkeleton.svelte";
   import { getAccountContext } from "#lib/components/app/account/account-context.ts";
 
   const { notify } = getAccountContext();
@@ -218,7 +219,7 @@
         {devicesError} <Button variant="link" onclick={loadDevices}>Try again</Button>
       </p>
     {:else if !devices}
-      <p class="app-account-page__hint" role="status">Loading…</p>
+      <DeviceRowsSkeleton />
     {:else}
       <ul class="app-account-page__list">
         {#each devices as device (device.id)}
