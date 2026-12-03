@@ -207,6 +207,18 @@
   let templateSource = $state.raw<TemplateSource | null>(null);
   let isDeleteOpen = $state(false);
   let isDeleting = $state(false);
+  // Why the last delete failed, shown inside the dialog so it can't be missed.
+  let deleteError = $state("");
+
+  // The person who made a build and admins can delete it. created_by is empty once that person's account is gone,
+  // which leaves admins. The server checks the same rule, so this only decides what to say before asking.
+  const canDeleteRow = (row: BuildListItem) => appState.role === "admin" || (!!row.created_by && row.created_by === appState.user?.id);
+
+  function deleteBlockedReason(row: BuildListItem): string {
+    return row.created_by
+      ? `Only ${row.author ?? "the person who created it"} or an admin can delete this build.`
+      : "The person who created this build no longer has an account, so only an admin can delete it.";
+  }
 
   // Feedback for what someone just did (a link copied, a build archived, a failure). It stays until it is closed:
   // a message that disappears on a timer can leave before a screen reader has read it, or before anyone has.
@@ -222,7 +234,7 @@
   function failureMessage(error: unknown, row: BuildListItem, fallback: string) {
     const status = (error as { status?: number })?.status;
     if (status === 423) return `This build is being edited by ${row.locked_by_name ?? "another user"}`;
-    if (status === 403) return "Only the person who created this build can delete it";
+    if (status === 403) return "Only the person who created this build, or an admin, can delete it.";
     if (status === 404) return "This build no longer exists. The list has been refreshed.";
     return fallback;
   }
@@ -302,6 +314,7 @@
       // "delete" is only a request: ask first.
       case "delete":
         pendingDelete = row;
+        deleteError = "";
         isDeleteOpen = true;
         break;
 
@@ -349,10 +362,16 @@
       // The build moves to Archived > Recently deleted.
       await loadAll(true);
     } else {
-      isDeleteOpen = false;
-      notify(failureMessage(result.error, row, "Couldn't delete this build. Try again."));
-      // A 404 means the list was out of date (already deleted), so show the real state.
-      if ((result.error as { status?: number })?.status === 404) await loadAll(true);
+      const message = failureMessage(result.error, row, "Couldn't delete this build. Try again.");
+      // A 404 means the list was out of date (already deleted): show the real state and close. Anything else stays
+      // in the dialog, with the reason, so nobody has to look for a message somewhere else on the page.
+      if ((result.error as { status?: number })?.status === 404) {
+        isDeleteOpen = false;
+        notify(message);
+        await loadAll(true);
+      } else {
+        deleteError = message;
+      }
     }
   }
 
@@ -408,6 +427,7 @@
   name={settingsRow?.name ?? ""}
   brand={settingsRow?.brand ?? "spencers"}
   readonly={settingsReadonly}
+  deleteBlockedReason={settingsRow && !canDeleteRow(settingsRow) ? deleteBlockedReason(settingsRow) : undefined}
   onrename={renameFromSettings}
   onbrandchange={changeBrandFromSettings}
   onleave={leaveSettings}
@@ -421,20 +441,32 @@
   onsaved={(name) => notify(`Saved “${name}” as a template.`)}
 />
 
+<!-- Someone who can't delete this build is told why, in place of the question. -->
 <Dialog
-  title="Delete this build?"
+  title={pendingDelete && !canDeleteRow(pendingDelete) ? "You can't delete this build" : "Delete this build?"}
   bind:open={isDeleteOpen}
   closeOnEsc={!isDeleting}
   closeOnOutsideClick={!isDeleting}
   hasCloseButton={!isDeleting}
 >
-  <p>
-    “{pendingDelete?.name}” moves to Archived, under Recently deleted. You can restore it for 30 days, then it is gone for good.
-  </p>
+  {#if pendingDelete && !canDeleteRow(pendingDelete)}
+    <p>{deleteBlockedReason(pendingDelete)} You can archive it instead, or ask them.</p>
+  {:else}
+    <p>
+      “{pendingDelete?.name}” moves to Archived, under Recently deleted. You can restore it for 30 days, then it is gone for good.
+    </p>
+    {#if deleteError}
+      <p class="app-builds-page__dialog-error" role="alert">{deleteError}</p>
+    {/if}
+  {/if}
   {#snippet footer()}
     <div class="app-builds-page__dialog-actions">
-      <Button variant="ghost" onclick={() => (isDeleteOpen = false)} disabled={isDeleting}>Cancel</Button>
-      <Button color="danger" loading={isDeleting} onclick={confirmDelete}>Delete</Button>
+      {#if pendingDelete && !canDeleteRow(pendingDelete)}
+        <Button onclick={() => (isDeleteOpen = false)}>OK</Button>
+      {:else}
+        <Button variant="ghost" onclick={() => (isDeleteOpen = false)} disabled={isDeleting}>Cancel</Button>
+        <Button color="danger" loading={isDeleting} onclick={confirmDelete}>Delete</Button>
+      {/if}
     </div>
   {/snippet}
 </Dialog>
@@ -473,6 +505,12 @@
   }
 
   /* ── Elements ── */
+  .app-builds-page__dialog-error {
+    margin-block: .75rem 0;
+    color: #b22327;
+    font-weight: 500;
+  }
+
   .app-builds-page__dialog-actions {
     display: flex;
     gap: .75rem;

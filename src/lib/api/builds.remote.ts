@@ -3,7 +3,7 @@ import { error } from "@sveltejs/kit";
 import { sql } from "#lib/server/database/index.js";
 import { uploadToCloudinary } from "#lib/server/cloudinary.js";
 import { InvalidImageError, readRasterDataUrl, sniffRasterType } from "#lib/server/image-upload.ts";
-import { requireAuth, requireCan, canChangeStatus } from "#lib/server/session.js";
+import { requireAuth, requireCan, canChangeStatus, isAdmin } from "#lib/server/session.js";
 import { withErrors } from "#lib/server/errors.js";
 import {
   DEFAULT_PAGE_SIZE,
@@ -351,12 +351,13 @@ async function failMutation(id: string, notFound: string, ownerOnly?: string): P
   `;
   if (!existing) error(404, notFound);
   if (ownerOnly && String(existing.created_by) !== String(ownerOnly)) {
-    error(403, "Only the person who created this build can delete it");
+    error(403, "Only the person who created this build, or an admin, can delete it.");
   }
   error(423, `Build is locked by ${existing.locked_by_name ?? "another user"}`);
 }
 
 // Soft delete: the build moves to Archived > Recently deleted and can be restored for 30 days.
+// The person who created it can delete it, and so can an admin (the only one who can when its creator's account is gone).
 export const deleteBuild = command(deleteBuildSchema, async ({ id }) => {
   const user = requireCan("edit");
   return withErrors("Failed to delete build", async () => {
@@ -364,7 +365,7 @@ export const deleteBuild = command(deleteBuildSchema, async ({ id }) => {
       UPDATE builds b
       SET deleted_at = NOW(), locked_by = NULL, locked_at = NULL
       WHERE b.id = ${id}
-        AND b.created_by = ${user.id}
+        AND (b.created_by = ${user.id} OR ${isAdmin(user)}::boolean)
         AND b.deleted_at IS NULL
         AND ${lockAvailableFor(user.id)}
       RETURNING b.id
@@ -374,10 +375,11 @@ export const deleteBuild = command(deleteBuildSchema, async ({ id }) => {
       // list on screen is out of date, and the caller refreshes it afterwards.
       const [already] = await sql`
         SELECT 1 AS found FROM builds b
-        WHERE b.id = ${id} AND b.created_by = ${user.id} AND b.deleted_at IS NOT NULL
+        WHERE b.id = ${id} AND (b.created_by = ${user.id} OR ${isAdmin(user)}::boolean) AND b.deleted_at IS NOT NULL
       `;
       if (already) return { success: true };
-      await failMutation(id, "Build not found", user.id);
+      // An admin is never turned away for not being the creator, so for them this can only be missing or locked.
+      await failMutation(id, "Build not found", isAdmin(user) ? undefined : user.id);
     }
     return { success: true };
   });

@@ -20,6 +20,8 @@
     brand: BrandId;
     /** Someone else is editing, so everything is shown but nothing can change. */
     readonly?: boolean;
+    /** Set when this person may not delete the build. Delete is switched off and this says why. */
+    deleteBlockedReason?: string;
     /** Saves the new name. Throw if it fails. */
     onrename: (name: string) => Promise<void>;
     /** Saves the new brand. Throw if it fails. */
@@ -30,7 +32,7 @@
     onviewhistory?: () => void;
   };
 
-  let { open = $bindable(false), buildId, name, brand, readonly = false, onrename, onbrandchange, onleave, onviewhistory }: Props = $props();
+  let { open = $bindable(false), buildId, name, brand, readonly = false, deleteBlockedReason, onrename, onbrandchange, onleave, onviewhistory }: Props = $props();
 
   const BRAND_LABELS: Record<BrandId, string> = { spencers: "Spencer's", spirit: "Spirit" };
 
@@ -175,6 +177,7 @@
 
   // ── Danger zone ──
   let confirmingDelete = $state(false);
+  let deleteError = $state("");
   let working = $state(false);
 
   $effect(() => {
@@ -196,7 +199,11 @@
     const result = await deleteBuildAction(buildId);
     working = false;
     if (result.ok) onleave();
-    else report(errorText(result.error, "Couldn't delete the build."), true);
+    else {
+      // Next to the buttons, because the status line at the top of the sheet is out of sight down here.
+      deleteError = errorText(result.error, "Couldn't delete the build.");
+      report(deleteError, true);
+    }
   }
 </script>
 
@@ -388,17 +395,28 @@
         </p>
         <div class="app-build-settings__actions">
           <Button color="danger" loading={working} onclick={remove}>Delete build</Button>
-          <Button variant="ghost" disabled={working} onclick={() => (confirmingDelete = false)}>Cancel</Button>
+          <Button variant="ghost" disabled={working} onclick={() => { confirmingDelete = false; deleteError = ""; }}>Cancel</Button>
         </div>
+        {#if deleteError}
+          <p class="app-build-settings__error" role="alert">{deleteError}</p>
+        {/if}
       {:else}
         <div class="app-build-settings__actions">
           <Button variant="outlined" color="neutral" disabled={readonly || working} loading={working} onclick={archive}>
             Archive build
           </Button>
-          <Button variant="outlined" color="danger" disabled={readonly || working} onclick={() => (confirmingDelete = true)}>
+          <Button
+            variant="outlined"
+            color="danger"
+            disabled={readonly || working || Boolean(deleteBlockedReason)}
+            onclick={() => { deleteError = ""; confirmingDelete = true; }}
+          >
             Delete build
           </Button>
         </div>
+        {#if deleteBlockedReason}
+          <p class="app-build-settings__description">{deleteBlockedReason}</p>
+        {/if}
       {/if}
     </div>
   </section>
@@ -450,6 +468,12 @@
     padding-block-end: .5rem;
     font-size: .875rem;
     font-weight: 600;
+  }
+
+  .app-build-settings__error {
+    margin: 0;
+    color: var(--app-build-settings-error-color);
+    font-weight: 500;
   }
 
   .app-build-settings__status--error {

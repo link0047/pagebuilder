@@ -31,6 +31,7 @@ export const buildListSelect = sql`
     to_char(b.archived_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS archived_at,
     to_char(b.deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deleted_at,
     b.is_template,
+    b.created_by,
     u1.name AS author,
     u2.name AS updated_by_name,
     u3.name AS locked_by_name
