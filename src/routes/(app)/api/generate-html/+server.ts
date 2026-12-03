@@ -13,6 +13,9 @@ import { BRAND_ORIGINS, resolveBrand, stripBrandUrls } from "#lib/utils/brand-ur
 import PageDocument from "#lib/components/app/PageDocument.svelte";
 // Plain script, inlined into the export when a hero video has a pause button
 import heroVideoControls from "#lib/components/web-components/hero-video-controls.js?raw";
+// Also inlined: the category nav's row (scroll-snap, arrows, edge fades). It has no dependencies, and it is not on
+// the brand sites yet, so an export carries its own copy.
+import categoryNavScript from "#lib/components/web-components/spn-ui-category-nav.js?raw";
 
 /**
  * What scripts/extract-css.js writes: the CSS of every file that has any, in cascade order, and which files
@@ -199,6 +202,7 @@ export const POST: RequestHandler = async ({ request }) => {
   const componentNames = collectComponentNames(pageTree);
   const hasCarousel = componentNames.has("CollectionBlock");
   const hasRecommendationBlock = componentNames.has("RecommendationBlock");
+  const hasCategoryNav = componentNames.has("CategoryNav");
   const heroVideo = heroVideoUse(pageTree);
 
   // Render the full page document (Page + Heading wrapper around Preview),
@@ -259,14 +263,18 @@ export const POST: RequestHandler = async ({ request }) => {
   const scriptTag = (script: string) =>
     `<script type="module" src="${BRAND_ORIGINS[brand]}/static/js/${script}"><\/script>`;
 
-  // Comments out of the inlined script, so the page doesn't carry the explanation
-  const inlineControls = heroVideoControls.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "").replace(/\n\s*\n/g, "\n").trim();
+  // Comments out of an inlined script, so the page doesn't carry the explanation. Only whole-line // comments and
+  // block comments, so a script that inlines must not have a "/*" or a line starting with "//" inside a string.
+  const withoutComments = (source: string) =>
+    source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "").replace(/\n\s*\n/g, "\n").trim();
+  const inlineControls = withoutComments(heroVideoControls);
 
   const scriptTags = [
     ...(hasCarousel ? WEB_COMPONENT_SCRIPTS.map(scriptTag) : []),
     ...(heroVideo.video ? VIDEO_SCRIPTS.map(scriptTag) : []),
     ...(heroVideo.pause ? PAUSE_CONTROL_SCRIPTS.map(scriptTag) : []),
     ...(heroVideo.pause ? [`<script type="module">${inlineControls}<\/script>`] : []),
+    ...(hasCategoryNav ? [`<script type="module">${withoutComments(categoryNavScript)}<\/script>`] : []),
   ].join("");
 
   // Generate final HTML

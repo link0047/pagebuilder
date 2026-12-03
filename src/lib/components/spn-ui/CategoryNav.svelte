@@ -14,6 +14,8 @@
   export type CategoryNavSize = "sm" | "md" | "lg";
   /** "row" is one line that scrolls sideways. "grid" wraps onto as many lines as it needs. */
   export type CategoryNavArrangement = "row" | "grid";
+  /** The colors of a brand: the chip, the image placeholder, the text, the focus ring and the arrows. Unset uses the page's own. */
+  export type CategoryNavPalette = "spencers" | "spirit";
 
   // Everything BlockSection takes (headings, layout, background, hero...) passes straight through to it.
   export type Props = Omit<BlockSectionProps, "children"> & {
@@ -22,6 +24,7 @@
     shape?: CategoryNavShape;
     size?: CategoryNavSize;
     arrangement?: CategoryNavArrangement;
+    palette?: CategoryNavPalette;
     /** Grid only: columns at wide container widths. Defaults to `--spn-ui-category-nav-columns`. */
     maxColumns?: number;
     /** Row only: where the up button at the start goes, usually the parent category. No link, no button. */
@@ -37,6 +40,7 @@
   const SHAPES: readonly CategoryNavShape[] = ["pill", "rounded", "squared"];
   const SIZES: readonly CategoryNavSize[] = ["sm", "md", "lg"];
   const ARRANGEMENTS: readonly CategoryNavArrangement[] = ["row", "grid"];
+  const PALETTES: readonly CategoryNavPalette[] = ["spencers", "spirit"];
 
   /* ── Helpers ── */
   // An unknown or missing value (an old or hand-edited build) counts as unset and takes the default
@@ -46,17 +50,19 @@
 </script>
 
 <script lang="ts">
+  import { onMount } from "svelte";
+
   let {
     children,
     variant,
     shape,
     size,
     arrangement,
+    palette,
     maxColumns,
     parentHref,
     parentLabel,
     ariaLabel = "Browse categories",
-    style: styleProp,
     ...restProps
   }: Props = $props();
 
@@ -67,91 +73,128 @@
     arrangement: pick(ARRANGEMENTS, arrangement, "row"),
   });
 
+  // No palette (a build saved without one) writes no attribute, so the colors come from the page's own tokens
+  const paletteName = $derived(PALETTES.find((name) => name === palette));
+
   const up = $derived(parentHref?.trim() || undefined);
   const upLabel = $derived(parentLabel?.trim() || "Up to the parent category");
   const columns = $derived(Number.isFinite(maxColumns) && Number(maxColumns) > 0 ? Math.round(Number(maxColumns)) : undefined);
 
-  // The container query for the grid needs this on the section, so a caller's style is merged in, not replaced
-  const style = $derived(["container-type: inline-size", styleProp].filter(Boolean).join("; "));
+  // The scrolling, arrows and fades are the web component's. Until it loads, the CSS below lays the row out.
+  onMount(() => {
+    import("#lib/components/web-components/spn-ui-category-nav.js");
+  });
 </script>
 
-<BlockSection {style} {...restProps}>
-  <nav
-    class={[
-      "spn-ui-category-nav",
-      `spn-ui-category-nav--${look.variant}`,
-      `spn-ui-category-nav--${look.shape}`,
-      `spn-ui-category-nav--${look.size}`,
-      `spn-ui-category-nav--${look.arrangement}`,
-    ]}
-    aria-label={ariaLabel}
-    style:--spn-ui-category-nav-columns={columns}
-  >
-    <ul class="spn-ui-category-nav__list">
+<BlockSection {...restProps}>
+  <nav aria-label={ariaLabel}>
+    <spn-ui-category-nav
+      variant={look.variant}
+      shape={look.shape}
+      size={look.size}
+      arrangement={look.arrangement}
+      palette={paletteName}
+      style:--spn-ui-category-nav-columns={columns}
+    >
       {#if up && look.arrangement === "row"}
-        <li class="spn-ui-category-nav__li">
+        <spn-ui-category-nav-item role="listitem">
           <a class="spn-ui-category-nav__up" href={up} aria-label={upLabel}>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M9 14 4 9l5-5M20 20v-7a4 4 0 0 0-4-4H4" />
             </svg>
           </a>
-        </li>
+        </spn-ui-category-nav-item>
       {/if}
       {@render children?.()}
-    </ul>
+    </spn-ui-category-nav>
   </nav>
 </BlockSection>
 
 <style>
-  /* The items are their own components, so their rules are written here as :global and travel with the nav. */
+  /* The items are their own components and the row is a web component, so every rule here is :global. They
+     travel with the nav into the exported page. The scrolling, arrows and fades are in the web component. */
 
   /* ── Variables ── */
   :root {
-    /* Colors. A brand's site sets these to match its own look. */
-    --spn-ui-category-nav-text: #212121;
-    --spn-ui-category-nav-surface: #f2f2f2;
-    --spn-ui-category-nav-surface-hover: #e4e4e4;
-    --spn-ui-category-nav-border: #212121;
-    --spn-ui-category-nav-image-bg: #e5e6e7;
-    --spn-ui-category-nav-focus: #0062d1;
+    /* Colors. These are Spencer's. A brand's own palette (below) or its site can set them. */
+    --spn-ui-category-nav-text: #111;
+    --spn-ui-category-nav-surface: #f4f3f1;
+    --spn-ui-category-nav-surface-hover: #dedbd6;
+    --spn-ui-category-nav-border: #111;
+    --spn-ui-category-nav-image-bg: #dedbd6;
+    --spn-ui-category-nav-focus: #111;
 
     /* Layout */
     --spn-ui-category-nav-gap: .5rem;
     --spn-ui-category-nav-grid-gap: 1rem;
     --spn-ui-category-nav-columns: 5;
     --spn-ui-category-nav-fade-length: 3rem;
+
+    /* The scroll arrows: a white circle with a light border and a soft shadow, a tinted face on hover */
+    --spn-ui-category-nav-arrow-size: 2.5rem;
+    --spn-ui-category-nav-arrow-inset: .25rem;
+    --spn-ui-category-nav-arrow-bg: #fff;
+    --spn-ui-category-nav-arrow-hover-bg: #f4f3f1;
+    --spn-ui-category-nav-arrow-border: #dedbd6;
+    --spn-ui-category-nav-arrow-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 3px 10px rgba(0, 0, 0, .12);
   }
 
-  /* How far the end of a scrolling row is faded. Registered so a scroll can animate it. */
-  @property --spn-ui-category-nav-fade {
-    syntax: "<length>";
-    inherits: false;
-    initial-value: 0px;
+  /* ── Palettes ── */
+  /* The same tokens, set on the nav, so a build keeps its brand's colors wherever it is pasted */
+  :global(spn-ui-category-nav[palette="spencers"]) {
+    --spn-ui-category-nav-text: #111;
+    --spn-ui-category-nav-surface: #f4f3f1;
+    --spn-ui-category-nav-surface-hover: #dedbd6;
+    --spn-ui-category-nav-border: #111;
+    --spn-ui-category-nav-image-bg: #dedbd6;
+    --spn-ui-category-nav-focus: #111;
+    --spn-ui-category-nav-arrow-hover-bg: #f4f3f1;
+    --spn-ui-category-nav-arrow-border: #dedbd6;
+  }
+
+  :global(spn-ui-category-nav[palette="spirit"]) {
+    --spn-ui-category-nav-text: #1a1410;
+    --spn-ui-category-nav-surface: #f6f1ea;
+    --spn-ui-category-nav-surface-hover: #e2d9cc;
+    --spn-ui-category-nav-border: #1a1410;
+    --spn-ui-category-nav-image-bg: #e2d9cc;
+    --spn-ui-category-nav-focus: #1a1410;
+    --spn-ui-category-nav-arrow-hover-bg: #f6f1ea;
+    --spn-ui-category-nav-arrow-border: #e2d9cc;
   }
 
   /* ── Base ── */
-  .spn-ui-category-nav {
-    /* Medium. The size and variant classes below reassign these. */
+  :global(spn-ui-category-nav) {
+    /* Medium. The size, variant and shape rules below reassign these. */
     --spn-ui-category-nav-thumb: 2.5rem;
     --spn-ui-category-nav-font-size: .9375rem;
     --spn-ui-category-nav-radius: 999px;
-    position: relative;
+    display: block;
     color: var(--spn-ui-category-nav-text);
   }
 
-  :global(.spn-ui-category-nav__list) {
+  /* Before the script has defined the elements (or without it) the row is still a row, and it still scrolls */
+  :global(spn-ui-category-nav:not(:defined)) {
     display: flex;
     gap: var(--spn-ui-category-nav-gap);
-    margin: 0;
     padding: 2px;
-    list-style: none;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  :global(.spn-ui-category-nav__li) {
+  :global(spn-ui-category-nav:not(:defined)[arrangement="grid"]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+
+  :global(spn-ui-category-nav-item:not(:defined)) {
     display: flex;
     min-width: 0;
-    margin: 0;
-    padding: 0;
+  }
+
+  :global(spn-ui-category-nav:not(:defined)[arrangement="row"] spn-ui-category-nav-item) {
+    flex: none;
   }
 
   /* ── Elements ── */
@@ -161,6 +204,7 @@
     align-items: center;
     gap: .75rem;
     box-sizing: border-box;
+    flex: 1 1 auto;
     min-width: 0;
     color: inherit;
     font-family: inherit;
@@ -186,14 +230,16 @@
     min-width: 0;
   }
 
+  /* Inside the box: the row clips, so a ring outside it would be cut off */
   :global(.spn-ui-category-nav__item:focus-visible),
   :global(.spn-ui-category-nav__up:focus-visible) {
     outline: 2px solid var(--spn-ui-category-nav-focus);
-    outline-offset: 2px;
+    outline-offset: 0;
   }
 
   /* The up button is a square the height of a chip, with an arrow */
   :global(.spn-ui-category-nav__up) {
+    flex: none;
     justify-content: center;
     width: calc(var(--spn-ui-category-nav-thumb) + 1rem);
     height: calc(var(--spn-ui-category-nav-thumb) + 1rem);
@@ -215,132 +261,72 @@
   }
 
   /* ── Sizes ── */
-  .spn-ui-category-nav--sm {
+  :global(spn-ui-category-nav[size="sm"]) {
     --spn-ui-category-nav-thumb: 2rem;
     --spn-ui-category-nav-font-size: .8125rem;
   }
 
-  .spn-ui-category-nav--lg {
+  :global(spn-ui-category-nav[size="lg"]) {
     --spn-ui-category-nav-thumb: 3rem;
     --spn-ui-category-nav-font-size: 1.0625rem;
   }
 
   /* A plain item has no chip around it, so its image is bigger */
-  .spn-ui-category-nav--plain {
+  :global(spn-ui-category-nav[variant="plain"]) {
     --spn-ui-category-nav-thumb: 3.75rem;
     --spn-ui-category-nav-font-size: 1rem;
   }
 
-  .spn-ui-category-nav--plain.spn-ui-category-nav--sm {
+  :global(spn-ui-category-nav[variant="plain"][size="sm"]) {
     --spn-ui-category-nav-thumb: 2.75rem;
     --spn-ui-category-nav-font-size: .875rem;
   }
 
-  .spn-ui-category-nav--plain.spn-ui-category-nav--lg {
+  :global(spn-ui-category-nav[variant="plain"][size="lg"]) {
     --spn-ui-category-nav-thumb: 5rem;
     --spn-ui-category-nav-font-size: 1.125rem;
   }
 
   /* ── Shapes (the chip) ── */
-  .spn-ui-category-nav--rounded { --spn-ui-category-nav-radius: .375rem; }
-  .spn-ui-category-nav--squared { --spn-ui-category-nav-radius: 0; }
+  :global(spn-ui-category-nav[shape="rounded"]) { --spn-ui-category-nav-radius: .375rem; }
+  :global(spn-ui-category-nav[shape="squared"]) { --spn-ui-category-nav-radius: 0; }
 
   /* ── Variants ── */
-  .spn-ui-category-nav--filled :global(.spn-ui-category-nav__item),
-  .spn-ui-category-nav--outlined :global(.spn-ui-category-nav__item) {
+  :global(spn-ui-category-nav[variant="filled"] .spn-ui-category-nav__item),
+  :global(spn-ui-category-nav[variant="outlined"] .spn-ui-category-nav__item) {
     padding: .5rem 1rem .5rem .5rem;
     min-height: calc(var(--spn-ui-category-nav-thumb) + 1rem);
   }
 
   /* No image: the label alone is padded evenly */
-  .spn-ui-category-nav--filled :global(.spn-ui-category-nav__item:not(:has(.spn-ui-category-nav__image))),
-  .spn-ui-category-nav--outlined :global(.spn-ui-category-nav__item:not(:has(.spn-ui-category-nav__image))) {
+  :global(spn-ui-category-nav[variant="filled"] .spn-ui-category-nav__item:not(:has(.spn-ui-category-nav__image))),
+  :global(spn-ui-category-nav[variant="outlined"] .spn-ui-category-nav__item:not(:has(.spn-ui-category-nav__image))) {
     padding-inline: 1rem;
   }
 
-  .spn-ui-category-nav--filled :global(.spn-ui-category-nav__item) {
+  :global(spn-ui-category-nav[variant="filled"] .spn-ui-category-nav__item) {
     background-color: var(--spn-ui-category-nav-surface);
   }
 
-  .spn-ui-category-nav--filled :global(a.spn-ui-category-nav__item:hover) {
+  :global(spn-ui-category-nav[variant="filled"] a.spn-ui-category-nav__item:hover) {
     background-color: var(--spn-ui-category-nav-surface-hover);
   }
 
-  .spn-ui-category-nav--outlined :global(.spn-ui-category-nav__item) {
+  :global(spn-ui-category-nav[variant="outlined"] .spn-ui-category-nav__item) {
     border: 1px solid var(--spn-ui-category-nav-border);
   }
 
-  .spn-ui-category-nav--outlined :global(a.spn-ui-category-nav__item:hover) {
+  :global(spn-ui-category-nav[variant="outlined"] a.spn-ui-category-nav__item:hover) {
     background-color: var(--spn-ui-category-nav-surface);
   }
 
-  .spn-ui-category-nav--plain :global(a.spn-ui-category-nav__item:hover .spn-ui-category-nav__label) {
+  :global(spn-ui-category-nav[variant="plain"] a.spn-ui-category-nav__item:hover .spn-ui-category-nav__label) {
     text-decoration: underline;
   }
 
   /* ── Arrangements ── */
-  /* Row: one line, scrolls sideways. A chip never wraps its name. */
-  .spn-ui-category-nav--row :global(.spn-ui-category-nav__list) {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
-
-  .spn-ui-category-nav--row :global(.spn-ui-category-nav__list)::-webkit-scrollbar {
-    display: none;
-  }
-
-  .spn-ui-category-nav--row :global(.spn-ui-category-nav__li) {
-    flex: none;
-  }
-
-  .spn-ui-category-nav--row :global(.spn-ui-category-nav__label) {
+  /* Row: one line. A chip never wraps its name. */
+  :global(spn-ui-category-nav[arrangement="row"] .spn-ui-category-nav__label) {
     white-space: nowrap;
-  }
-
-  /* The end of a row that overflows fades out, as a hint that it scrolls. The fade is gone once the end is reached,
-     and there is none when everything fits. A browser without scroll-driven animations just has no fade. */
-  @supports (animation-timeline: scroll()) {
-    .spn-ui-category-nav--row :global(.spn-ui-category-nav__list) {
-      mask-image: linear-gradient(to right, #000 calc(100% - var(--spn-ui-category-nav-fade)), transparent);
-      animation: spn-ui-category-nav-fade linear both;
-      animation-timeline: scroll(self inline);
-      animation-range: calc(100% - var(--spn-ui-category-nav-fade-length)) 100%;
-    }
-
-    @keyframes -global-spn-ui-category-nav-fade {
-      from { --spn-ui-category-nav-fade: var(--spn-ui-category-nav-fade-length); }
-      to { --spn-ui-category-nav-fade: 0px; }
-    }
-  }
-
-  /* Grid: two columns on a narrow container, the set number on a wide one. Names wrap. */
-  .spn-ui-category-nav--grid :global(.spn-ui-category-nav__list) {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--spn-ui-category-nav-gap);
-  }
-
-  .spn-ui-category-nav--grid :global(.spn-ui-category-nav__li) {
-    display: block;
-  }
-
-  /* ── Layouts ── */
-  /* Wide: 768 matches FeaturedCategories. The gap is reassigned on the element. */
-  @container (min-width: 768px) {
-    .spn-ui-category-nav--grid :global(.spn-ui-category-nav__list) {
-      --spn-ui-category-nav-gap: var(--spn-ui-category-nav-grid-gap);
-      grid-template-columns: repeat(var(--spn-ui-category-nav-columns), 1fr);
-    }
-  }
-
-  @supports not (container-type: inline-size) {
-    @media (min-width: 768px) {
-      .spn-ui-category-nav--grid :global(.spn-ui-category-nav__list) {
-        --spn-ui-category-nav-gap: var(--spn-ui-category-nav-grid-gap);
-        grid-template-columns: repeat(var(--spn-ui-category-nav-columns), 1fr);
-      }
-    }
   }
 </style>

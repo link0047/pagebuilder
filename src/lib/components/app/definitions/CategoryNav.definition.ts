@@ -47,6 +47,16 @@ export const categoryNav = defineComponent({
             ]
           },
           {
+            type: "swatches",
+            label: "Colors",
+            property: "props.palette",
+            defaultValue: "spencers",
+            swatches: [
+              { value: "spencers", label: "Spencer's (warm grey)", color: "#dedbd6" },
+              { value: "spirit", label: "Spirit (cream)", color: "#e2d9cc" }
+            ]
+          },
+          {
             type: "segmentedbutton",
             label: "Size",
             property: "props.size",
@@ -72,7 +82,7 @@ export const categoryNav = defineComponent({
               { value: "row", text: "One row" },
               { value: "grid", text: "Grid" },
             ],
-            description: "One row scrolls sideways when the categories don't fit. Grid wraps onto more lines."
+            description: "One row scrolls sideways and snaps to each category, with arrows to page through it (on hover with a mouse, a hint on touch). Grid wraps onto more lines."
           },
           {
             type: "number",
