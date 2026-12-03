@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** god */
   import Button from "#lib/components/wcag-ui/Button.svelte";
   import Dialog from "#lib/components/wcag-ui/Dialog.svelte";
 

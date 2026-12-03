@@ -16,9 +16,10 @@
 <p class="app-skeleton-sr" role="status">Loading your activity</p>
 
 <div aria-hidden="true">
-  <h3 class="app-account-page__group">
+  <!-- A div with the heading's class, not an h3: an empty heading is flagged, and this whole block is hidden from assistive tech. -->
+  <div class="app-account-page__group">
     <span class="app-skeleton app-skeleton-text app-activity-skeleton__heading"></span>
-  </h3>
+  </div>
   <ul class="app-account-page__activity">
     {#each { length: count } as _, index (index)}
       <li class="app-account-page__activity-row">
