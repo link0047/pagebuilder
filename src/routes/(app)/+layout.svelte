@@ -238,8 +238,17 @@
   const copy = createStatusManager<"idle" | "copying" | "copied" | "error">("idle");
   const save = createStatusManager<"idle" | "saved" | "error" | "conflict">("idle");
 
+  // What Copy code is doing while it works. Building the HTML and trying the links are the slow parts.
+  type CopyPhase = "generating" | "checking" | "copying";
+  const COPY_PHASE_TEXT: Record<CopyPhase, string> = {
+    generating: "Generating code...",
+    checking: "Checking links...",
+    copying: "Copying...",
+  };
+  let copyPhase = $state<CopyPhase>("generating");
+
   const copyButtonText = $derived(
-    copy.status === "copying" ? "Copying..." :
+    copy.status === "copying" ? COPY_PHASE_TEXT[copyPhase] :
     copy.status === "copied"  ? "Copied!"    :
     copy.status === "error"   ? "Failed"     :
     "Copy code"
@@ -334,6 +343,7 @@
     let linksChecked = true;
 
     if (found.hrefs.length > 0) {
+      copyPhase = "checking";
       const [error, results] = await attempt(
         Promise.race([
           checkLinks({ brand: appState.brand, hrefs: found.hrefs.slice(0, MAX_LINKS) }),
@@ -354,6 +364,7 @@
   }
 
   async function copyToClipboardAndLog(html: string) {
+    copyPhase = "copying";
     const [copyError, copySuccess] = await attempt(copyToClipboard(html));
     if (copyError || !copySuccess) { copy.set("error", 3000); return; }
 
@@ -365,6 +376,7 @@
 
   async function handleCopyHTML() {
     if (copy.status === "copying" || copy.status === "error") return;
+    copyPhase = "generating";
     copy.set("copying");
 
     const html = await generateHTML();
@@ -1060,16 +1072,26 @@
         </Button>
       {/if}
     {/if}
+    <!-- Loading, not disabled, while it works: the spinner and the step ("Checking links...") say what is happening.
+         A click while loading is ignored by the button itself. -->
     <Button
       color="primary"
-      disabled={appState.pageTree.children.length === 0 || copy.status === "copying" || copy.status === "error"}
+      class="app-copy-button"
+      loading={copy.status === "copying"}
+      disabled={appState.pageTree.children.length === 0 || copy.status === "error"}
       onclick={handleCopyHTML}
     >
-      <Icon size={16}>
-        <use href="#content-copy" />
-      </Icon>
+      {#if copy.status !== "copying"}
+        <Icon size={16}>
+          <use href="#content-copy" />
+        </Icon>
+      {/if}
       {copyButtonText}
     </Button>
+    <!-- Read out by screen readers as the step changes, and when the copy is done -->
+    <span class="app-visually-hidden" role="status">
+      {copy.status === "copying" ? copyButtonText.replace("...", "") : copy.status === "copied" ? "Code copied" : ""}
+    </span>
     {#if appState.currentBuildId}
       <BuildMenu
         {autoSave}
@@ -1453,6 +1475,11 @@
   }
 
   /* An inline svg sits on the text baseline and ends up off-center, so make it a block. */
+  /* The text changes between steps while it works. A fixed width keeps the buttons beside it from moving. */
+  :global(.wcag-ui-button.app-copy-button[data-loading]) {
+    min-inline-size: 11.5rem;
+  }
+
   :global(.wcag-ui-button.app-inspect-button svg) {
     display: block;
   }
