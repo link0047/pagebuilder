@@ -413,6 +413,9 @@
   // Only a plain colour string goes into the style, so a stray value can't add other declarations
   const fill = $derived(typeof backgroundColor === "string" && /^[#a-z0-9(),.%\s/-]+$/i.test(backgroundColor.trim()) ? backgroundColor.trim() : undefined);
   const shapedClass = $derived(radius ? "spn-ui-hero-banner--shaped" : undefined);
+  // The image hero is a Hero, which rounds itself with its own variable (0.75rem by default) in a scoped rule that a
+  // class from here can't outrank. So the shape goes in through that variable, and squared is an explicit 0.
+  const imageRadius = $derived(radius ?? "0");
 
   const isVideo = $derived(mediaType === "video");
 
@@ -440,7 +443,14 @@
 
   // Keep any style the caller passed, with the generated variables layered on top
   const mergedStyle = $derived(
-    [style, radius && `--spn-ui-hero-banner-radius: ${radius}`, ...(resolved ? toVars(resolved, layouts, fill) : [])].filter(Boolean).join("; ") || undefined
+    [
+      style,
+      radius && `--spn-ui-hero-banner-radius: ${radius}`,
+      `--wcag-ui-hero-border-radius: ${imageRadius}`,
+      ...(resolved ? toVars(resolved, layouts, fill) : []),
+    ]
+      .filter(Boolean)
+      .join("; ") || undefined
   );
 
   const videoStyle = $derived(
