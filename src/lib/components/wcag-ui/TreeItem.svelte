@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, getContext, setContext, type Snippet } from "svelte";
+  import { onMount, getContext, setContext, untrack, type Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import { getTreeState, LEVEL_KEY } from "./tree-state.svelte";
 
@@ -8,6 +8,10 @@
     text?: Snippet;
     /** What the tree's `selected` holds for this item. Without one, the item can't be bound. */
     value?: string;
+    /**
+     * Whether the item is open. Read at mount to set the starting state. With `bind:expanded`, later changes
+     * from outside open or close the item, and the user opening or closing it is written back.
+     */
     expanded?: boolean;
     hasChildren?: boolean;
     highlighted?: boolean;
@@ -19,7 +23,7 @@
     children,
     text,
     value,
-    expanded = false,
+    expanded = $bindable(false),
     hasChildren: hasChildrenProp,
     highlighted = false,
     tag = "li",
@@ -91,6 +95,29 @@
     }
 
     return () => treeState.unregisterItem(node);
+  });
+
+  // `expanded` changing from outside opens or closes the item. Only `expanded` and `hasChildren` are tracked:
+  // reading the tree's own state here would undo the user's click.
+  $effect(() => {
+    const wanted = expanded && hasChildren;
+    if (!ref) return;
+    const node = ref;
+    untrack(() => {
+      if (wanted === treeState.isExpanded(node)) return;
+      if (wanted) treeState.expand(node);
+      else treeState.collapse(node);
+    });
+  });
+
+  // The user opening or closing the item is reported back through `expanded`. Items without children never report,
+  // so an `expanded={true}` on a leaf isn't turned into false.
+  $effect(() => {
+    if (!ref || !hasChildren) return;
+    const actual = treeState.isExpanded(ref);
+    untrack(() => {
+      if (actual !== expanded) expanded = actual;
+    });
   });
 
   // Only syncs hasChildren when the children slot changes dynamically.

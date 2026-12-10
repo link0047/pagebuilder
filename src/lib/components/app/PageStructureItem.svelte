@@ -77,37 +77,44 @@
     {label}
   </button>
 
-  {#if actions}
-    {@render actions()}
-  {/if}
-
-  {#if menu}
-    <Button
-      bind:ref={menuButton}
-      variant="ghost"
-      size="sm"
-      shape="rounded-square"
-      aria-label="More actions for {label}"
-    >
-      <Icon size={16}>
-        <use href="#dots-horizontal" />
-      </Icon>
-    </Button>
-    {#if menuButton}
-      {@render menu(menuButton)}
+  <!--
+    The row's buttons show on hover and when anything in the row has focus, and always on a touch screen.
+    A direct child with data-keep-visible stays shown (a hidden section's eye is the only mark of its state).
+  -->
+  <span class="app-page-structure-item__tools">
+    {#if actions}
+      {@render actions()}
     {/if}
-  {:else if onDelete}
-    <Button
-      onclick={onDelete}
-      variant="ghost"
-      size="sm"
-      shape="rounded-square"
-      aria-label="Delete"
-    >
-      <Icon size={16}>
-        <use href="#delete" />
-      </Icon>
-    </Button>
+
+    {#if menu}
+      <Button
+        bind:ref={menuButton}
+        variant="ghost"
+        size="sm"
+        shape="rounded-square"
+        aria-label="More actions for {label}"
+      >
+        <Icon size={16}>
+          <use href="#dots-horizontal" />
+        </Icon>
+      </Button>
+    {:else if onDelete}
+      <Button
+        onclick={onDelete}
+        variant="ghost"
+        size="sm"
+        shape="rounded-square"
+        aria-label="Delete"
+      >
+        <Icon size={16}>
+          <use href="#delete" />
+        </Icon>
+      </Button>
+    {/if}
+  </span>
+
+  {#if menu && menuButton}
+    {@render menu(menuButton)}
   {/if}
 </span>
 
@@ -126,6 +133,37 @@
   }
 
   /* ── Elements ── */
+  .app-page-structure-item__tools {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    flex-shrink: 0;
+  }
+
+  /*
+    Faded, not removed: the buttons stay in the tab order and take no space back, so the label doesn't move.
+    Shown on hover, when anything in the row has focus, while the section's menu is open, and on the selected row.
+  */
+  @media (hover: hover) {
+    .app-page-structure-item__tools > :global(:not([data-keep-visible])) {
+      opacity: 0;
+      transition: opacity 120ms ease;
+    }
+
+    .app-page-structure-item:hover .app-page-structure-item__tools > :global(*),
+    .app-page-structure-item:focus-within .app-page-structure-item__tools > :global(*),
+    .app-page-structure-item:has(:global([aria-expanded="true"])) .app-page-structure-item__tools > :global(*),
+    :global(.wcag-ui-treeitem[aria-selected="true"] > .wcag-ui-treeitem__content) .app-page-structure-item__tools > :global(*) {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-page-structure-item__tools > :global(*) {
+      transition: none;
+    }
+  }
+
   /* The grip button sits over the icon. It fades in, and the icon out, on hover or when anything in the row has focus. */
   .app-page-structure-item__grip {
     position: absolute;

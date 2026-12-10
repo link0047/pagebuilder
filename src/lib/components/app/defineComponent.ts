@@ -1,5 +1,5 @@
 import type { Component } from "svelte";
-import type { ComponentNode, ComponentMeta } from "./page-tree.types";
+import type { ComponentNode, ComponentMeta } from "#lib/components/page-tree.types.ts";
 import type { ComponentSchema } from "./control-schema.ts";
 import type { PageType } from "#lib/types/builds.types.ts";
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { RootNode } from "#lib/components/types.ts";
+  import type { RootNode } from "#lib/components/page-tree.types.ts";
   import Page from "#lib/components/wcag-ui/Page.svelte";
   import Heading from "#lib/components/wcag-ui/Heading.svelte";
   import Preview from "#lib/components/app/Preview.svelte";

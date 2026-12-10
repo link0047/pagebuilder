@@ -1,4 +1,4 @@
-import type { PageTreeNode } from "./page-tree.types";
+import type { PageTreeNode } from "#lib/components/page-tree.types.ts";
 
 // Builds saved before FeaturedCategories moved to `headings` store one title as props.title plus titleSize,
 // titleColor and titleWeight. The component still renders that shape, but the panel edits `headings`, so it would

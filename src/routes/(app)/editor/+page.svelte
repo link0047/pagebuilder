@@ -102,7 +102,7 @@
   <title>Editor - Page Builder</title>
 </svelte:head>
 
-{#if picker.open && !appState.isReadOnly}
+{#if picker.open && !appState.isReadOnly && !appState.isSectionEdit}
   <SectionPicker {sections} {insertOptions} bind:insertIndex initialTab={pickerTab} onpick={addSection} onpicksaved={addSaved} onclose={closePicker} />
 {:else}
   <AppSidebarHeader title="Page structure">
@@ -119,6 +119,20 @@
         <Button variant="outlined" color="neutral" size="sm" onclick={() => appState.editSection("page")}>
           Page settings
         </Button>
+      {/if}
+      {#if !isEmpty && !appState.versionPreview}
+        <span class="app-editor-panel__tree-actions">
+          <Button variant="ghost" color="neutral" size="sm" shape="rounded-square" aria-label="Collapse all sections" title="Collapse all" onclick={() => appState.setAllSectionsExpanded(false)}>
+            <Icon size={16}>
+              <path d="M7.41,18.59L8.83,20L12,16.83L15.17,20L16.58,18.59L12,14L7.41,18.59M16.59,5.41L15.17,4L12,7.17L8.83,4L7.41,5.41L12,10L16.59,5.41Z" />
+            </Icon>
+          </Button>
+          <Button variant="ghost" color="neutral" size="sm" shape="rounded-square" aria-label="Expand all sections" title="Expand all" onclick={() => appState.setAllSectionsExpanded(true)}>
+            <Icon size={16}>
+              <path d="M12,18.17L8.83,15L7.41,16.41L12,21L16.59,16.41L15.17,15M12,5.83L15.17,9L16.59,7.59L12,3L7.41,7.59L8.83,9L12,5.83Z" />
+            </Icon>
+          </Button>
+        </span>
       {/if}
     {/snippet}
   </AppSidebarHeader>
@@ -157,6 +171,8 @@
   <div class="app-editor-panel__footer">
     {#if appState.isReadOnly}
       <p class="app-editor-panel__footer-note">Add Section is off while you are viewing.</p>
+    {:else if appState.isSectionEdit}
+      <p class="app-editor-panel__footer-note">A saved section is one section, so there is nothing to add.</p>
     {:else}
       <Button variant="outlined" color="primary" bind:ref={addSectionButtonRef} fullWidth onclick={openPicker}>
         <Icon size="1rem"><path d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" /></Icon>
@@ -167,6 +183,11 @@
 {/if}
 
 <style>
+  .app-editor-panel__tree-actions {
+    display: inline-flex;
+    gap: 0.25rem;
+  }
+
   .app-editor-panel__content {
     display: flex;
     flex-direction: column;

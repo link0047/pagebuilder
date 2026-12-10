@@ -1,4 +1,4 @@
-import type { PageSection } from "./page-tree.types";
+import type { PageSection } from "#lib/components/page-tree.types.ts";
 import type { ComponentSchema } from "./control-schema";
 import type { ComponentDefinition } from "./defineComponent";
 

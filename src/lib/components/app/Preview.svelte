@@ -1,7 +1,7 @@
 <script lang="ts">
   import Self from "./Preview.svelte";
   import { componentRegistry } from "#lib/components/app/component-registry.ts";
-  import type { PageTreeNode } from "#lib/components/types.js";
+  import type { PageTreeNode } from "#lib/components/page-tree.types.ts";
   import DOMPurify from "dompurify";
 
   export type Props = {

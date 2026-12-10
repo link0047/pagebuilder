@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { RootNode } from "#lib/components/types.js";
+  import type { RootNode } from "#lib/components/page-tree.types.ts";
   import type { BuildVersionRow } from "#lib/schema/build-versions.ts";
   import {
     listBuildVersions,

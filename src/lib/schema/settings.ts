@@ -14,6 +14,7 @@ export const savePreferenceSchema = v.variant("key", [
   v.object({ key: v.literal("autoSave"), value: v.boolean() }),
   v.object({ key: v.literal("checkBeforeCopy"), value: v.boolean() }),
   v.object({ key: v.literal("datePrefixBuildNames"), value: v.boolean() }),
+  v.object({ key: v.literal("startSectionsCollapsed"), value: v.boolean() }),
   v.object({ key: v.literal("defaultBrandFilter"), value: v.picklist(BRAND_FILTERS) }),
   v.object({ key: v.literal("defaultPreviewSize"), value: v.picklist(PREVIEW_SIZES) }),
   v.object({ key: v.literal("buildsView"), value: v.picklist(BUILD_VIEWS) }),

@@ -19,8 +19,10 @@
   import type { BrandId, TemplateResult } from "#lib/types/builds.types.ts";
   import { plural, shortDate } from "#lib/utils/format.ts";
   import { BRANDS } from "#lib/components/app/build-helpers.ts";
+  import { getLibraryContext } from "#lib/components/app/library/library-context.ts";
 
   const appState = getAppState();
+  const { notify } = getLibraryContext();
 
   // ── What the list shows ──
   // The built-in Blank page is always first and is not a row in the database. The rest are the team's templates.
@@ -34,6 +36,7 @@
     thumbnailUrl: string | null;
     author: string | null;
     updatedAt: string | null;
+    createdBy: string | null;
     builtIn: boolean;
   };
 
@@ -47,6 +50,7 @@
     thumbnailUrl: null,
     author: null,
     updatedAt: null,
+    createdBy: null,
     builtIn: true,
   };
 
@@ -68,6 +72,7 @@
       thumbnailUrl: template.thumbnail_url,
       author: template.author,
       updatedAt: template.updated_at,
+      createdBy: template.created_by,
       builtIn: false,
     };
   }
@@ -149,6 +154,42 @@
   // ── Use it ──
   let isNewBuildOpen = $state(false);
   const canEdit = $derived(appState.can("edit"));
+
+  // ── Change it ──
+  // Opens the template itself in the editor. A Lead changes only the templates they made, an Admin any, and the
+  // built-in Blank page is not a row, so it can't be changed.
+  const canChange = $derived(
+    Boolean(selected) &&
+      !selected!.builtIn &&
+      appState.can("manageTemplates") &&
+      (selected!.createdBy === appState.user?.id || appState.role === "admin"),
+  );
+
+  function editTemplate() {
+    const row = selected;
+    const template = row ? templates.find((candidate) => candidate.id === row.id) : undefined;
+    if (!row || !template || !canChange) return;
+
+    // Opening it would replace the build in the editor, and let go of nothing the build holds
+    if (appState.currentBuildId || appState.isDirty) {
+      notify("Exit the build you have open first, then edit the template.");
+      return;
+    }
+
+    const opened = appState.openLibraryItem(
+      { kind: "template", id: template.id, revision: template.revision },
+      template.content,
+      { name: template.name, brand: template.brand, buildType: template.build_type },
+    );
+    if (!opened) {
+      notify("This template can't be opened for editing.");
+      return;
+    }
+
+    // Exit editing goes back to the Library, where this person was working.
+    appState.setReturnTo(location.pathname + location.search);
+    goto("/editor");
+  }
 </script>
 
 <svelte:head>
@@ -264,6 +305,18 @@
           <Button color="primary" size="lg" disabled={!canEdit} onclick={() => (isNewBuildOpen = true)}>
             Use this template
           </Button>
+          {#if !selected.builtIn}
+            <Button
+              variant="outlined"
+              color="neutral"
+              size="lg"
+              disabled={!canChange}
+              title={canChange ? undefined : "Only the person who made a template, or an admin, can edit it"}
+              onclick={editTemplate}
+            >
+              Edit
+            </Button>
+          {/if}
         {/snippet}
       </LibraryDetailHeader>
 

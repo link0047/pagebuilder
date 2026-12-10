@@ -37,6 +37,9 @@ const SAVE_PREFERENCE = {
   datePrefixBuildNames: (userId: string, value: boolean) => sql`
     INSERT INTO user_settings (user_id, date_prefix_build_names) VALUES (${userId}, ${value})
     ON CONFLICT (user_id) DO UPDATE SET date_prefix_build_names = EXCLUDED.date_prefix_build_names, updated_at = now()`,
+  startSectionsCollapsed: (userId: string, value: boolean) => sql`
+    INSERT INTO user_settings (user_id, start_sections_collapsed) VALUES (${userId}, ${value})
+    ON CONFLICT (user_id) DO UPDATE SET start_sections_collapsed = EXCLUDED.start_sections_collapsed, updated_at = now()`,
   defaultBrandFilter: (userId: string, value: string) => sql`
     INSERT INTO user_settings (user_id, default_brand_filter) VALUES (${userId}, ${value})
     ON CONFLICT (user_id) DO UPDATE SET default_brand_filter = EXCLUDED.default_brand_filter, updated_at = now()`,

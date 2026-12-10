@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { MaybeElement } from "#lib/components/types.ts";
 
+  import type { MaybeElement } from "#lib/utils/dom.types.ts";
   import Banner from "#lib/components/wcag-ui/Banner.svelte";
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
 

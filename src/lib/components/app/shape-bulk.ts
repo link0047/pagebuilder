@@ -1,4 +1,4 @@
-import type { ComponentNode, PageTreeNode } from "../types";
+import type { ComponentNode, PageTreeNode } from "#lib/components/page-tree.types.ts";
 
 /**
  * Changing the corner shape of every card or every button on the page at once (Page settings, Corners).

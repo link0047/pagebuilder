@@ -201,6 +201,9 @@ class PageBuilderOverlay extends HTMLElement {
         .actions [data-action="delete"] { color: #d92d20; }
         .actions [data-action="delete"]:hover { background: #fdecea; }
 
+        /* A saved section is one section: no copies and no delete, and no plus buttons (see #update) */
+        :host([single]) .actions :is([data-action="duplicate"], [data-action="delete"]) { display: none; }
+
         .actions svg {
           width: 1.125rem;
           height: 1.125rem;
@@ -380,6 +383,12 @@ class PageBuilderOverlay extends HTMLElement {
       requestAnimationFrame(this.#reposition);
     }
 
+    // The page is one saved section: sections can't be added, copied or deleted
+    if (event.data?.type === "preview-single") {
+      this.toggleAttribute("single", Boolean(event.data.value));
+      this.#update();
+    }
+
     // The editor is view-only: nothing here may change the page
     if (event.data?.type === "preview-readonly") {
       this.toggleAttribute("readonly", Boolean(event.data.value));
@@ -431,7 +440,7 @@ class PageBuilderOverlay extends HTMLElement {
    */
   #addSection(button) {
     const index = this.#sectionIndex();
-    if (index === null || this.hasAttribute("readonly")) return;
+    if (index === null || this.hasAttribute("readonly") || this.hasAttribute("single")) return;
     const below = button.dataset.add === "below";
     this.#lastAdd = button.dataset.add ?? "below";
     const { left, top, width, height } = button.getBoundingClientRect();
@@ -453,6 +462,7 @@ class PageBuilderOverlay extends HTMLElement {
   #sectionAction(action) {
     const index = this.#sectionIndex();
     if (index === null || this.hasAttribute("readonly")) return;
+    if (this.hasAttribute("single") && action !== "toggle-hidden") return;
     window.parent.postMessage({ type: "preview-action", action, path: String(index) }, window.location.origin);
   }
 
@@ -640,7 +650,7 @@ class PageBuilderOverlay extends HTMLElement {
     const hidden = /** @type {HTMLElement} */ (el).hasAttribute("data-component-hidden");
     // The plus buttons are on the hover box, so a hovered section has them whether or not another is selected.
     // The selected section has its action bar instead.
-    this.toggleAttribute("show-add", section && editable && mode === "hover");
+    this.toggleAttribute("show-add", section && editable && !this.hasAttribute("single") && mode === "hover");
     this.toggleAttribute("show-actions", section && editable && mode === "selected");
     this.toggleAttribute("element-hidden", hidden);
 

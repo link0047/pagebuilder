@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { LayoutProps } from "./$types";
-  import type { PreviewMode } from "#lib/components/types.js";
+  import type { PreviewMode } from "#lib/constants/breakpoints.ts";
 
   import AppSidebar from "#lib/components/app/AppSidebar.svelte";
   import PropertiesPanel from "#lib/components/app/PropertiesPanel.svelte";
@@ -15,6 +15,8 @@
   import EditorEmptyState from "#lib/components/app/EditorEmptyState.svelte";
   import ViewOnlyBanner from "#lib/components/app/ViewOnlyBanner.svelte";
   import VersionPreviewBanner from "#lib/components/app/VersionPreviewBanner.svelte";
+  import LibraryEditBanner from "#lib/components/app/library/LibraryEditBanner.svelte";
+  import { getSavedSection } from "#lib/api/saved-sections.remote.ts";
   import NewBuildDialog from "#lib/components/app/NewBuildDialog.svelte";
   import { openBuildAction } from "#lib/api/builds.actions.ts";
   import { getBuild, getBuildHead } from "#lib/api/builds.remote.ts";
@@ -46,7 +48,7 @@
   setContext("sendToPreview", sendToPreview);
 
   // The editor shows one build at a time. Without one it shows the empty screen instead.
-  const hasBuild = $derived(!!appState.currentBuildId);
+  const hasBuild = $derived(appState.hasDocument);
   let isNewBuildOpen = $state(false);
 
   // Shared with the editor page, which renders the picker inside the sidebar.
@@ -141,7 +143,7 @@
       // The plus buttons on a section's top and bottom edge in the preview
       if (event.data?.type === "preview-add-section") {
         const index = event.data.index;
-        if (appState.isReadOnly || !Number.isInteger(index)) return;
+        if (appState.isReadOnly || appState.isSectionEdit || !Number.isInteger(index)) return;
         if (index < 0 || index > appState.pageTree.children.length) return;
         const rect = event.data.rect;
         if (rect && [rect.left, rect.top, rect.width, rect.height].every(Number.isFinite)) {
@@ -296,11 +298,33 @@
     if (iframeReady) sendToPreview("preview-readonly", { value: readonly });
   });
 
+  // A saved section is one section: the preview drops its plus buttons and the copy and delete buttons
+  $effect(() => {
+    const single = appState.isSectionEdit;
+    if (iframeReady) sendToPreview("preview-single", { value: single });
+  });
+
   $effect(() => {
     // Re-runs whenever pageTree changes
     const _ = appState.pageTree;
     const __ = appState.versionPreview;
     if (iframeReady) sendTree();
+  });
+
+  // The banner of a saved section says how many builds hold a copy, which the library already counts.
+  // Loaded when the section opens. It is only for the banner, so a failure just leaves the number out.
+  let usedIn = $state<number | undefined>(undefined);
+  $effect(() => {
+    // The kind and id, not the item: saving replaces the item with a new revision, which needs no new lookup
+    const kind = appState.libraryItem?.kind;
+    const id = appState.libraryItem?.id;
+    usedIn = undefined;
+    if (kind !== "section" || !id) return;
+    let stale = false;
+    getSavedSection({ id })
+      .then((detail) => { if (!stale) usedIn = detail.usages.length; })
+      .catch(() => {});
+    return () => { stale = true; };
   });
 
   // View-only: someone else is editing, so check on them now and then. The cheap header query runs
@@ -431,7 +455,19 @@
 {/if}
 
 {#if hasBuild}
-  {#if appState.isViewOnly}
+  {#if appState.libraryItem}
+    <!-- A saved section or template: the banner says what is being changed, above the sidebar and the preview. -->
+    <div class="app-editor-view-only">
+      <LibraryEditBanner
+        kind={appState.libraryItem.kind}
+        name={appState.buildName ?? ""}
+        usedIn={appState.libraryItem.kind === "section" ? usedIn : undefined}
+      />
+      <div class="app-editor-view-only__body">
+        {@render workspace()}
+      </div>
+    </div>
+  {:else if appState.isViewOnly}
     <!-- The banner sits above the sidebar and the preview, so they share a wrapper with their own grid. -->
     <div class="app-editor-view-only">
       <ViewOnlyBanner holder={appState.viewOnlyHolder} free={appState.viewOnlyFree} />

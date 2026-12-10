@@ -113,11 +113,13 @@ export const createTemplateSchema = v.object({
   buildType: buildTypeSchema,
   brand: brandSchema,
   content: contentSchema,
-  thumbnailUrl: thumbnailUrlSchema
+  thumbnailUrl: v.optional(thumbnailUrlSchema)
 });
 
 export const updateTemplateSchema = v.object({
   id: uuidSchema,
+  // The revision the template was opened at. A save made on an older one is refused.
+  baseRevision: v.pipe(v.number(), v.integer(), v.minValue(1)),
   name: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(255))),
   description: v.optional(v.pipe(v.string(), v.maxLength(500))),
   buildType: v.optional(buildTypeSchema),

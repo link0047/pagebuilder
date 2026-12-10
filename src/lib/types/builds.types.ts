@@ -89,6 +89,10 @@ export type TemplateResult = {
   content: any;
   thumbnail_url: string | null;
   author: string | null;
+  /** Who made it. Null once that person's account has been deleted. */
+  created_by: string | null;
+  /** Goes up by one at every save. Sent back as baseRevision when the template is edited. */
+  revision: number;
   created_at: string;
   updated_at: string;
 };

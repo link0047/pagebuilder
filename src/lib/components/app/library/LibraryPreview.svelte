@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PageTreeNode, RootNode } from "#lib/components/types.ts";
+  import type { PageTreeNode, RootNode } from "#lib/components/page-tree.types.ts";
   import PageDocument from "#lib/components/app/PageDocument.svelte";
 
   type Props = {

@@ -52,6 +52,10 @@
   import { createBuild, updateBuild, uploadThumbnail, setBuildThumbnail, setBuildStatus, reportThumbnailFailure } from "#lib/api/builds.remote.ts";
   import { duplicateBuildAction, openBuildAction } from "#lib/api/builds.actions.ts";
   import { refreshLock, releaseLock } from "#lib/api/build-locks.remote.ts";
+  import { createSavedSection, getSavedSection, updateSavedSection } from "#lib/api/saved-sections.remote.ts";
+  import { createTemplate, getTemplates, updateTemplate } from "#lib/api/templates.remote.ts";
+  import LibraryConflictDialog from "#lib/components/app/library/LibraryConflictDialog.svelte";
+  import { toSectionType } from "#lib/utils/section-type.ts";
   import { createHandoff } from "#lib/components/app/handoff.svelte.ts";
   import HandoffRequests from "#lib/components/app/HandoffRequests.svelte";
   import TakeOverDialog from "#lib/components/app/TakeOverDialog.svelte";
@@ -275,7 +279,7 @@
   // A build you hold is open. The marker after the Editor label says so (a ring), and a filled dot says it has
   // changes that aren't saved yet. It shows on every page, the editor included, since unsaved changes matter there too.
   // Viewing someone else's build holds nothing, so it gets no marker.
-  const buildOpen = $derived(!appState.isViewOnly && (!!appState.currentBuildId || appState.isDirty));
+  const buildOpen = $derived(!appState.isViewOnly && (appState.hasDocument || appState.isDirty));
   const openBuildText = $derived(
     `editing ${appState.buildName ?? "a build"}${appState.isDirty ? ", unsaved changes" : ""}`,
   );
@@ -412,7 +416,127 @@
     downloadHTML(html, `${appState.buildName ?? "homepage"}.html`);
   }
 
+  // ── Saved sections and templates ──
+  // Opened from the Library to change the original. Saved by hand (no auto-save, so a half-finished edit never
+  // reaches everyone on the brand), with the revision it was opened at, so a save over someone else's is refused.
+  let conflictOpen = $state(false);
+  let conflictBusy = $state<"copy" | "reload" | null>(null);
+
+  async function saveLibraryItem() {
+    if (isSaving || !appState.isDirty || appState.isReadOnly) return;
+
+    const problem = appState.libraryProblem;
+    if (problem) { notify(problem); return; }
+
+    const payload = appState.getLibrarySavePayload();
+    if (!payload) return;
+    const { item, content } = payload;
+
+    isSaving = true;
+    save.set("idle");
+    try {
+      const saved = item.kind === "section"
+        ? await updateSavedSection({ id: item.id, baseRevision: item.revision, content: content as Record<string, unknown> })
+        : await updateTemplate({ id: item.id, baseRevision: item.revision, content: content as RootNode });
+      appState.onLibrarySaved(saved.revision);
+      save.set("saved", 2500);
+    } catch (error) {
+      console.error("Failed to save the library item", error);
+      const status = (error as { status?: number })?.status;
+      if (status === 409) {
+        save.set("conflict");
+        conflictOpen = true;
+      } else {
+        save.set("error");
+        notify(errorMessage(error, "Couldn't save. Try again."));
+      }
+    } finally {
+      isSaving = false;
+    }
+  }
+
+  // Keeps what is in the editor as a new private section, or a new template, and carries on editing that one.
+  async function saveLibraryItemAsNew() {
+    const item = appState.libraryItem;
+    const problem = appState.libraryProblem;
+    if (!item || conflictBusy) return;
+    if (problem) { notify(problem); return; }
+
+    const payload = appState.getLibrarySavePayload();
+    if (!payload) return;
+
+    conflictBusy = "copy";
+    try {
+      const name = `${appState.buildName ?? "Untitled"} (Copy)`.slice(0, item.kind === "section" ? 120 : 255);
+      let created: { id: string; name: string };
+      if (item.kind === "section") {
+        const node = payload.content as { name: string };
+        created = await createSavedSection({
+          name,
+          sectionType: toSectionType(node.name),
+          brand: appState.brand,
+          visibility: "private",
+          content: node as Record<string, unknown>,
+        });
+      } else {
+        created = await createTemplate({
+          name,
+          buildType: appState.buildType,
+          brand: appState.brand,
+          content: payload.content as RootNode,
+        });
+      }
+      appState.onLibrarySaved(1, created.name, created.id);
+      save.set("saved", 2500);
+      conflictOpen = false;
+      notify(`Saved as “${created.name}”.${item.kind === "section" ? " It is private until you share it." : ""}`);
+    } catch (error) {
+      console.error("Failed to save as new", error);
+      notify(errorMessage(error, "Couldn't save a copy. Try again."));
+    } finally {
+      conflictBusy = null;
+    }
+  }
+
+  // Opens what is in the Library now, in place of the editor's changes.
+  async function reloadLibraryItem() {
+    const item = appState.libraryItem;
+    if (!item || conflictBusy) return;
+
+    conflictBusy = "reload";
+    try {
+      if (item.kind === "section") {
+        // Cached by its arguments, so ask for a fresh copy
+        const request = getSavedSection({ id: item.id });
+        await request.refresh();
+        const latest = await request;
+        appState.openLibraryItem({ kind: "section", id: item.id, revision: latest.revision }, latest.content, {
+          name: latest.name,
+          brand: latest.brand,
+        });
+      } else {
+        const request = getTemplates({});
+        await request.refresh();
+        const latest = (await request).find((template) => template.id === item.id);
+        if (!latest) { notify("This template was deleted, so there is nothing to open."); return; }
+        appState.openLibraryItem({ kind: "template", id: item.id, revision: latest.revision }, latest.content, {
+          name: latest.name,
+          brand: latest.brand,
+          buildType: latest.build_type,
+        });
+      }
+      save.set("idle");
+      conflictOpen = false;
+    } catch (error) {
+      console.error("Failed to reload the library item", error);
+      notify(errorMessage(error, "Couldn't open the latest version. Try again."));
+    } finally {
+      conflictBusy = null;
+    }
+  }
+
   async function saveBuild({ auto = false } = {}) {
+    if (appState.libraryItem) return saveLibraryItem();
     // A viewer never saves: nothing can change, and the lock is someone else's.
     if (isSaving || !appState.isDirty || appState.isReadOnly) return;
 
@@ -684,6 +808,8 @@
     exiting = true;
     try {
       await saveBuild();
+      // A saved section or template that didn't save (a conflict, say) keeps the editor open, so nothing is lost
+      if (appState.libraryItem && appState.isDirty) { showExitModal = false; return; }
       await flushThumbnail();
       if (appState.currentBuildId) releaseLock({ id: appState.currentBuildId });
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -798,11 +924,11 @@
 
   function handleKeydown(event: KeyboardEvent) {
     const ctrl = event.ctrlKey || event.metaKey;
-    if (!isEditor || !appState.currentBuildId) return;
+    if (!isEditor || !appState.hasDocument) return;
 
     // Ctrl or Cmd + Alt + H opens Version history. Alt changes event.key on a Mac, so go by the physical key.
-    // Viewers can look at the history too.
-    if (ctrl && event.altKey && event.code === "KeyH") {
+    // Viewers can look at the history too. A saved section or template has none.
+    if (ctrl && event.altKey && event.code === "KeyH" && appState.currentBuildId) {
       event.preventDefault();
       if (historyOpen) historyOpen = false;
       else openHistory();
@@ -824,7 +950,9 @@
     }
   }
 
-  function handleBeforeUnload() {
+  function handleBeforeUnload(event: BeforeUnloadEvent) {
+    // A saved section or template isn't auto-saved, so ask before the tab closes with changes in it
+    if (appState.libraryItem && appState.isDirty) event.preventDefault();
     // A viewer holds no lock to release.
     if (!appState.currentBuildId || appState.isViewOnly) return;
     navigator.sendBeacon(`/api/builds/${appState.currentBuildId}/release-lock`);
@@ -894,7 +1022,7 @@
 
   {#if !isEditor}
     <span class="app-brand">Page Builder</span>
-  {:else if appState.currentBuildId}
+  {:else if appState.hasDocument}
     <Button size="sm" variant="ghost" loading={exiting} onclick={handleExit}>
       <Icon>
         <use href="#chevron-left" />
@@ -921,16 +1049,22 @@
         {/if}
       </span>
     {:else}
-      <!-- A long name is cut with an ellipsis instead of pushing the rest of the header around.
-           The full name is the tooltip, and the field shows it all while renaming. -->
-      <span class="app-build-name" title={appState.buildName ?? ""}>
-        <InlineEditSplitButton size="sm" variant="ghost" value={appState.buildName} bind:editMode={isRenaming} oncommit={handleRename} data-editable-label>
-          {#snippet menuItems()}
-            <MenuItem onclick={() => isRenaming = true}>Rename</MenuItem>
-          {/snippet}
-        </InlineEditSplitButton>
-      </span>
-      <StatusMenu status={appState.buildStatus ?? "Draft"} onchange={handleStatusChange} />
+      {#if appState.libraryItem}
+        <!-- Renamed from the Library. Builds have a status; saved sections and templates don't. -->
+        <span class="app-view-only-name" title={appState.buildName ?? ""}>{appState.buildName}</span>
+        <span class="app-view-only-pill">{appState.libraryItem.kind === "section" ? "Saved section" : "Template"}</span>
+      {:else}
+        <!-- A long name is cut with an ellipsis instead of pushing the rest of the header around.
+             The full name is the tooltip, and the field shows it all while renaming. -->
+        <span class="app-build-name" title={appState.buildName ?? ""}>
+          <InlineEditSplitButton size="sm" variant="ghost" value={appState.buildName} bind:editMode={isRenaming} oncommit={handleRename} data-editable-label>
+            {#snippet menuItems()}
+              <MenuItem onclick={() => isRenaming = true}>Rename</MenuItem>
+            {/snippet}
+          </InlineEditSplitButton>
+        </span>
+        <StatusMenu status={appState.buildStatus ?? "Draft"} onchange={handleStatusChange} />
+      {/if}
       <SaveStatus state={saveState} savedAt={appState.lastSavedAt} />
       <Button
         bind:ref={undoRef}
@@ -970,7 +1104,7 @@
 
 {#snippet headerTrailing()}
   <!-- The preview size, copy code and build menu act on an open build, so they wait for one. -->
-  {#if isEditor && appState.currentBuildId}
+  {#if isEditor && appState.hasDocument}
     {#if appState.isLocked}
       <LockStatus />
     {/if}
@@ -1072,6 +1206,17 @@
         </Button>
       {/if}
     {/if}
+    {#if appState.libraryItem}
+      <!-- Saved by hand, to the Library. Copy code and the Build menu are for builds. -->
+      <Button
+        color="primary"
+        loading={isSaving}
+        disabled={!appState.isDirty || isSaving || appState.isReadOnly}
+        onclick={saveLibraryItem}
+      >
+        {appState.libraryItem.kind === "section" ? "Save section" : "Save template"}
+      </Button>
+    {:else}
     <!-- Loading, not disabled, while it works: the spinner and the step ("Checking links...") say what is happening.
          A click while loading is ignored by the button itself. -->
     <Button
@@ -1100,6 +1245,7 @@
         canSaveAsTemplate={appState.can("manageTemplates")}
         onaction={handleBuildMenu}
       />
+    {/if}
     {/if}
     <span class="app-header-divider" aria-hidden="true"></span>
   {/if}
@@ -1150,6 +1296,14 @@
     </div>
   {/snippet}
 </Dialog>
+
+<LibraryConflictDialog
+  bind:open={conflictOpen}
+  kind={appState.libraryItem?.kind ?? "section"}
+  busy={conflictBusy}
+  onsaveasnew={saveLibraryItemAsNew}
+  onreload={reloadLibraryItem}
+/>
 
 <SaveToLibraryDialog
   bind:open={saveSectionOpen}

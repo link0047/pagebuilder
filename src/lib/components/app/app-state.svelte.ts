@@ -6,7 +6,7 @@ import type {
   PageSettings,
   PageHeading,
   PageSection
-} from "./page-tree.types";
+} from "#lib/components/page-tree.types.ts";
 import type { BuildType } from "#lib/schema/builds.ts";
 import type { BrandId, BuildStatus } from "#lib/types/builds.types.ts";
 import type { PartialComponentNode } from "./component-registry";
@@ -20,6 +20,7 @@ import { getComponentDefinition } from "./component-registry";
 import { migrateLegacyHeading } from "./legacy-headings";
 import { headingAfterBrandChange } from "./default-heading";
 import { nodesToChange, shapeCounts, type ShapeCounts, type ShapeKind } from "./shape-bulk";
+import { loadExpansion, saveExpansion, type Expansion } from "./section-expansion";
 
 const APP_KEY = Symbol("pagetree");
 
@@ -67,6 +68,17 @@ function sign(tree: RootNode, buildType: BuildType, buildName: string | null): s
   return JSON.stringify([tree, buildType, buildName]);
 }
 
+/**
+ * A saved section or a template opened in the editor to change the original. The editor holds it the way it holds a
+ * build, but it is saved with the library's own functions, by hand, and checked against `revision`.
+ */
+export type LibraryItem = {
+  kind: "section" | "template";
+  id: string;
+  /** The revision it was opened or last saved at. Sent back as baseRevision. */
+  revision: number;
+};
+
 class AppState {
   // -------------------------
   // Private state
@@ -82,6 +94,8 @@ class AppState {
   #previewPaneWidth = $state(0);
 
   #currentBuildId = $state<string | null>(null);
+  // Set while a saved section or a template is open instead of a build. There is no build id then.
+  #libraryItem = $state<LibraryItem | null>(null);
   #buildName = $state<string | null>(null);
   #user = $state<User | null>(null);
   // The person's Preferences, loaded when the app opens and updated when they change one on My account.
@@ -121,6 +135,10 @@ class AppState {
   #isPropertiesPanelOpen = $state(false);
 
   #hoveredComponentPath = $state<number[] | null>(null);
+
+  // Which sections are open in the Page structure, by section id. Saved per build in session storage, so leaving a
+  // build and coming back finds it as it was left. A section with no entry takes the "start collapsed" preference.
+  #expanded = $state<Expansion>({});
 
   // History. Whole-tree snapshots are fine at page-builder sizes. `raw` so
   // the stored snapshots aren't wrapped in proxies.
@@ -200,6 +218,31 @@ class AppState {
 
   get currentBuildId(): string | null {
     return this.#currentBuildId;
+  }
+
+  /** The saved section or template being edited, or null for a build. */
+  get libraryItem(): LibraryItem | null {
+    return this.#libraryItem;
+  }
+
+  /** True while a build or a library item is open, which is when the editor shows the workspace. */
+  get hasDocument(): boolean {
+    return this.#currentBuildId !== null || this.#libraryItem !== null;
+  }
+
+  /** A saved section is open. It is one section, so sections can't be added, copied or deleted. */
+  get isSectionEdit(): boolean {
+    return this.#libraryItem?.kind === "section";
+  }
+
+  /** Why the library item can't be saved as it is, or null. A saved section is exactly one section. */
+  get libraryProblem(): string | null {
+    if (this.#libraryItem?.kind !== "section") return null;
+    const count = this.#pageTree.children.length;
+    if (count === 1) return null;
+    return count === 0
+      ? "A saved section needs its section. Undo the delete before saving."
+      : "A saved section is one section. Remove the others before saving.";
   }
 
   get buildName(): string | null {
@@ -442,6 +485,7 @@ class AppState {
     this.#versionPreview = null;
     this.#pageTree = tree;
     this.#currentBuildId = buildId ?? null;
+    this.#libraryItem = null;
     this.#buildName = buildName ?? null;
     this.#buildType = buildType ?? "homepage";
     this.#currentVersion = version ?? 1;
@@ -452,12 +496,15 @@ class AppState {
     this.#resetHistory();
     this.#resetSelection();
     this.#savedSignature = sign(tree, this.#buildType, this.#buildName);
+    this.#expanded = loadExpansion(buildId);
   }
 
   clearBuild(): void {
     this.#statusMessage = null;
     this.#pageTree = structuredClone(EMPTY_TREE);
     this.#currentBuildId = null;
+    this.#libraryItem = null;
+    this.#expanded = {};
     this.#buildName = null;
     this.#currentVersion = 1;
     this.#buildStatus = "Draft";
@@ -472,6 +519,59 @@ class AppState {
     this.#resetSelection();
     this.#savedSignature = sign(EMPTY_TREE, this.#buildType, null);
     this.#applyBrandHeading(null, true);
+  }
+
+  /**
+   * Opens a saved section or a template to change it. A section is one component, so it is put on a page of its own
+   * (no page wrapper around it); a template is a whole page. Returns false when the content is not what that kind
+   * of item holds.
+   */
+  openLibraryItem(
+    item: LibraryItem,
+    content: unknown,
+    options: { name: string; brand: BrandId; buildType?: BuildType },
+  ): boolean {
+    const node = content as { type?: string } | null;
+    let tree: RootNode;
+    if (item.kind === "section") {
+      if (node?.type !== "component") return false;
+      // wrapper is typed by the intersection so this compiles whether or not PageSettings has the property yet
+      const settings: PageSettings & { wrapper?: boolean } = { wrapper: false };
+      tree = { name: "root", type: "root", children: [structuredClone(content) as ComponentNode], settings };
+    } else {
+      if (node?.type !== "root") return false;
+      tree = content as RootNode;
+    }
+
+    this.loadBuild(tree, undefined, options.name, options.buildType ?? "freeform", 1, options.brand, "Draft");
+    this.#libraryItem = { ...item };
+    return true;
+  }
+
+  /**
+   * What to send when saving the open library item: a section's one component, or a template's whole page.
+   * Like getSavePayload, it remembers what was sent so edits made while saving still count as unsaved.
+   */
+  getLibrarySavePayload(): { item: LibraryItem; content: unknown } | null {
+    const item = this.#libraryItem;
+    if (!item || this.libraryProblem) return null;
+
+    const tree = $state.snapshot(this.#pageTree) as RootNode;
+    this.#pendingSaveTree = structuredClone(tree);
+    return { item, content: item.kind === "section" ? tree.children[0] : tree };
+  }
+
+  /** The save went through: the document is the saved one now, at the revision the server returned. */
+  onLibrarySaved(revision: number, name?: string, id?: string): void {
+    if (!this.#libraryItem) return;
+    // `id` is given when the content was saved as a new item: the editor carries on with that one
+    this.#libraryItem = { ...this.#libraryItem, revision, ...(id ? { id } : {}) };
+    if (name !== undefined) this.#buildName = name;
+    this.#lastSavedAt = new Date();
+
+    const saved = this.#pendingSaveTree ?? ($state.snapshot(this.#pageTree) as RootNode);
+    this.#savedSignature = sign(saved, this.#buildType, this.#buildName);
+    this.#pendingSaveTree = null;
   }
 
   getSavePayload(): { content: RootNode; isNew: boolean; id: string | null; buildType: BuildType } {
@@ -610,6 +710,8 @@ class AppState {
     index?: number
   ): boolean {
     if (this.isReadOnly) return false;
+    // Inside the one section is fine. A second section beside it is not.
+    if (this.isSectionEdit && path.length === 0) return false;
     const target = this.getNodeAtPath(path);
     if (!target) return false;
     // Leaf components have no children array and can't take children.
@@ -625,6 +727,8 @@ class AppState {
         : Math.max(0, Math.min(index, target.children.length));
       target.children.splice(at, 0, newComponent);
     });
+    // Something just added is something about to be worked on, so it opens, whatever the default is
+    this.setSectionExpanded(newComponent.id, true);
     return true;
   }
 
@@ -634,6 +738,7 @@ class AppState {
    */
   duplicateComponent(path: TreePath | null = this.selectedComponentPath): string | null {
     if (this.isReadOnly || !path || path.length === 0) return null;
+    if (this.isSectionEdit && path.length === 1) return null;
 
     const node = this.getNodeAtPath(path);
     if (node?.type !== "component") return null;
@@ -666,6 +771,7 @@ class AppState {
 
   removeComponent(path: TreePath): boolean {
     if (this.isReadOnly || path.length === 0) return false;
+    if (this.isSectionEdit && path.length === 1) return false;
 
     const parentPath = path.slice(0, -1);
     const childIndex = path[path.length - 1];
@@ -737,6 +843,51 @@ class AppState {
     this.#selectedId = component.id;
     this.#isPropertiesPanelOpen = true;
     this.#selectedSection = null;
+    this.#openAncestors(path);
+  }
+
+  // -------------------------
+  // Open and closed sections in the Page structure
+  // -------------------------
+
+  /** Whether a section's children show in the Page structure. Without a saved choice it follows the preference. */
+  isSectionExpanded(id: string | undefined): boolean {
+    if (id && Object.hasOwn(this.#expanded, id)) return this.#expanded[id];
+    return !(this.#preferences?.startSectionsCollapsed ?? false);
+  }
+
+  setSectionExpanded(id: string | undefined, open: boolean): void {
+    if (!id || (Object.hasOwn(this.#expanded, id) && this.#expanded[id] === open)) return;
+    this.#expanded = { ...this.#expanded, [id]: open };
+    this.#saveExpansion();
+  }
+
+  /** Opens every section (true) or closes every section (false) that is in the page now. */
+  setAllSectionsExpanded(open: boolean): void {
+    const next: Expansion = {};
+    for (const id of this.#collectIds()) next[id] = open;
+    this.#expanded = next;
+    this.#saveExpansion();
+  }
+
+  /** Opens the sections around the one at `path`, so what was selected isn't hidden inside a closed one. */
+  #openAncestors(path: TreePath): void {
+    const next = { ...this.#expanded };
+    let changed = false;
+    for (let depth = 1; depth < path.length; depth++) {
+      const id = this.getNodeAtPath(path.slice(0, depth))?.id;
+      if (id && !this.isSectionExpanded(id)) {
+        next[id] = true;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    this.#expanded = next;
+    this.#saveExpansion();
+  }
+
+  #saveExpansion(): void {
+    saveExpansion(this.#currentBuildId, $state.snapshot(this.#expanded) as Expansion, this.#collectIds());
   }
 
   /**

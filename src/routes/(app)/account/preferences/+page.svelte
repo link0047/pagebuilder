@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getSettings, savePreference } from "#lib/api/settings.remote.ts";
-  import { DEFAULT_PREFERENCES, PREVIEW_SIZES, type Preferences } from "#lib/types/settings.types.ts";
-  import { BRAND_IDS } from "#lib/types/builds.types.ts";
+  import { getSettings, savePreference } from "#lib/api/settings.remote.js";
+  import { DEFAULT_PREFERENCES, PREVIEW_SIZES, type Preferences } from "#lib/types/settings.types.js";
+  import { BRAND_IDS } from "#lib/types/builds.types.js";
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
   import Button from "#lib/components/wcag-ui/Button.svelte";
   import SelectField from "#lib/components/app/SelectField.svelte";
@@ -38,6 +38,7 @@
     { key: "autoSave", label: "Auto-save", description: "Save changes automatically as you edit.", editing: true },
     { key: "checkBeforeCopy", label: "Check for issues before Copy code", description: "Flags missing alt text and broken links.", editing: false },
     { key: "datePrefixBuildNames", label: "Start new build names with today's date", description: "For example, 10.06.26 followed by your title.", editing: true },
+    { key: "startSectionsCollapsed", label: "Start sections collapsed", description: "Sections with items in them are closed when you open a build. A build you already opened in this tab keeps the sections open or closed as you left them.", editing: false },
   ] as const;
 
   const canEdit = $derived(!appState.userResolved || appState.can("edit"));

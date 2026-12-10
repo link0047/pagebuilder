@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { RootNode } from "#lib/components/types.js";
+  import type { RootNode } from "#lib/components/page-tree.types.ts";
   import type { BrandId, BuildListItem, PageType, TemplateResult } from "#lib/types/builds.types.ts";
   import { createBuild, getBuild, getBuilds } from "#lib/api/builds.remote.ts";
   import { buildNameDatePrefix } from "#lib/utils/buildName.ts";

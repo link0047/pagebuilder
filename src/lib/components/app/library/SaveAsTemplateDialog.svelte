@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { RootNode } from "#lib/components/types.ts";
+  import type { RootNode } from "#lib/components/page-tree.types.ts";
   import { createTemplate } from "#lib/api/templates.remote.ts";
   import { BRAND_IDS, type BrandId, type PageType } from "#lib/types/builds.types.ts";
   import { BRANDS } from "#lib/components/app/build-helpers.ts";

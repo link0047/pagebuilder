@@ -19,6 +19,8 @@ export type Preferences = {
   autoSave: boolean;
   checkBeforeCopy: boolean;
   datePrefixBuildNames: boolean;
+  /** Sections with items in them start closed in the Page structure. Where a build was left in this tab wins. */
+  startSectionsCollapsed: boolean;
   defaultBrandFilter: BrandFilter;
   defaultPreviewSize: PreviewSize;
   /** The Builds page's last view and sort. Saved by the page itself, with no control on Preferences. */
@@ -30,6 +32,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   autoSave: true,
   checkBeforeCopy: true,
   datePrefixBuildNames: true,
+  startSectionsCollapsed: false,
   defaultBrandFilter: "all",
   defaultPreviewSize: "desktop",
   buildsView: "list",
@@ -41,6 +44,7 @@ export const PREFERENCE_COLUMNS = {
   autoSave: "auto_save",
   checkBeforeCopy: "check_before_copy",
   datePrefixBuildNames: "date_prefix_build_names",
+  startSectionsCollapsed: "start_sections_collapsed",
   defaultBrandFilter: "default_brand_filter",
   defaultPreviewSize: "default_preview_size",
   buildsView: "builds_view",

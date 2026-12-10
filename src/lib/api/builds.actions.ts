@@ -87,6 +87,14 @@ export async function openBuildAction(
   options: OpenBuildOptions = {},
 ): Promise<OpenBuildResult> {
   const viewOnly = options.viewOnly ?? false;
+
+  // A saved section or template with changes that aren't saved: opening a build would replace them.
+  if (appState.libraryItem && appState.isDirty) {
+    const message = "Save or discard your changes to the saved section or template first.";
+    appState.setStatusMessage(message);
+    return { ok: false, error: new Error(message) };
+  }
+
   rememberOrigin(appState);
 
   // Already open the way it was asked for: go back to it as it is. Loading it again would replace

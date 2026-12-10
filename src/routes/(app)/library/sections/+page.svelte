@@ -276,6 +276,33 @@
     goto("/editor");
   }
 
+  // Opens the saved section itself in the editor. Saved with the revision it was opened at, so a save over
+  // someone else's change is refused, and builds that already hold a copy don't change.
+  function editSavedSection() {
+    const section = detail;
+    if (!section || !canManage) return;
+
+    // Opening it would replace the build in the editor, and let go of nothing the build holds
+    if (appState.currentBuildId || appState.isDirty) {
+      notify("Exit the build you have open first, then edit the saved section.");
+      return;
+    }
+
+    const opened = appState.openLibraryItem(
+      { kind: "section", id: section.id, revision: section.revision },
+      section.content,
+      { name: section.name, brand: section.brand },
+    );
+    if (!opened) {
+      notify("This saved section can't be opened for editing.");
+      return;
+    }
+
+    // Exit editing goes back to the Library, where this person was working.
+    appState.setReturnTo(location.pathname + location.search);
+    goto("/editor");
+  }
+
   async function duplicate() {
     const section = detail;
     if (!section) return;
@@ -470,8 +497,14 @@
 
         {#snippet actions()}
           <Button color="primary" size="lg" disabled={!canEdit} onclick={insertIntoBuild}>Insert into build</Button>
-          <!-- The focused editor for a saved section isn't built yet. -->
-          <Button variant="outlined" color="neutral" size="lg" disabled title="Editing a saved section is coming soon">
+          <Button
+            variant="outlined"
+            color="neutral"
+            size="lg"
+            disabled={!canManage}
+            title={canManage ? undefined : "Only the person who made a saved section, or an admin, can edit it"}
+            onclick={editSavedSection}
+          >
             Edit
           </Button>
           <Button

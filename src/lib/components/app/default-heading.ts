@@ -1,5 +1,5 @@
 import type { BrandId } from "#lib/types/builds.types.ts";
-import type { PageHeading, RootNode } from "../types";
+import type { PageHeading, RootNode } from "#lib/components/page-tree.types.ts";
 
 // What a new page's heading says before the author changes it. Spirit shows its tagline. Spencer's is
 // a placeholder: it is hidden, so it is only read by search engines and screen readers. Change the text here.
