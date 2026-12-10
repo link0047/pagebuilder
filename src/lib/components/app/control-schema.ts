@@ -263,6 +263,25 @@ export const DEFAULT_LAYOUT = {
   margin: { top: "0", bottom: "0" },
 };
 
+/**
+ * The Shape control for the Appearance section of a block built on BlockSection: the corners of the block's
+ * background and of its header image. Same three shapes as the hero. Not for a component that already has a
+ * `shape` of its own (the category nav's is its chips').
+ */
+export function blockShapeControl(): ControlSchema {
+  return {
+    type: "layout-picker",
+    label: "Shape",
+    property: "props.shape",
+    defaultValue: "rounded",
+    options: [
+      { value: "squared", text: "Squared" },
+      { value: "rounded", text: "Rounded" },
+      { value: "curved", text: "Curved" },
+    ],
+  };
+}
+
 export function layoutSection(): SectionSchema {
   return {
     title: "Layout",

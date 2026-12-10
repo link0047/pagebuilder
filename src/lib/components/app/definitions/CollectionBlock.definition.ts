@@ -1,5 +1,5 @@
 import { defineComponent } from "../defineComponent";
-import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection, type SectionSchema, type ControlSchema } from "../control-schema";
+import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection, type SectionSchema, type ControlSchema, blockShapeControl } from "../control-schema";
 import CollectionBlock from "#lib/components/spn-ui/CollectionBlock.svelte";
 import { CollectionThumb } from "../section-thumbnails/index";
 
@@ -387,6 +387,7 @@ export const collectionBlock = defineComponent({
         collapsed: true,
         summary: (get) => `Background ${get("props.backgroundColor") ?? "#f6f5f1"}`,
         controls: [
+          blockShapeControl(),
           // Title Color moved into each heading (headingsSection -> Type card).
           {
             type: "colorpicker",

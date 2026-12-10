@@ -25,7 +25,9 @@
     size?: CategoryNavSize;
     arrangement?: CategoryNavArrangement;
     palette?: CategoryNavPalette;
-    /** Grid only: columns at wide container widths. Defaults to `--spn-ui-category-nav-columns`. */
+    /** Grid only: columns on each screen size (up to 12). Mobile 2, tablet 3 and desktop 5 until set. */
+    columns?: { mobile?: number; tablet?: number; desktop?: number };
+    /** @deprecated Use `columns.desktop`. Builds saved before columns were per screen size have this. */
     maxColumns?: number;
     /** Row only: where the up button at the start goes, usually the parent category. No link, no button. */
     parentHref?: string;
@@ -41,9 +43,18 @@
   const SIZES: readonly CategoryNavSize[] = ["sm", "md", "lg"];
   const ARRANGEMENTS: readonly CategoryNavArrangement[] = ["row", "grid"];
   const PALETTES: readonly CategoryNavPalette[] = ["spencers", "spirit"];
+  /** The most columns a grid takes. The definition's stepper stops at the same number. */
+  const MAX_COLUMNS = 12;
 
   /* ── Helpers ── */
   // An unknown or missing value (an old or hand-edited build) counts as unset and takes the default
+  // A whole number from 1 to 12, or undefined. A number typed into a field can be saved as text ("6"), and a
+  // hand-edited build can hold anything, so this takes both and clamps.
+  function toColumns(value: unknown): number | undefined {
+    const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+    return typeof n === "number" && Number.isFinite(n) ? Math.min(MAX_COLUMNS, Math.max(1, Math.round(n))) : undefined;
+  }
+
   function pick<T extends string>(allowed: readonly T[], value: unknown, fallback: T): T {
     return typeof value === "string" && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
   }
@@ -59,6 +70,7 @@
     size,
     arrangement,
     palette,
+    columns,
     maxColumns,
     parentHref,
     parentLabel,
@@ -78,7 +90,14 @@
 
   const up = $derived(parentHref?.trim() || undefined);
   const upLabel = $derived(parentLabel?.trim() || "Up to the parent category");
-  const columns = $derived(Number.isFinite(maxColumns) && Number(maxColumns) > 0 ? Math.round(Number(maxColumns)) : undefined);
+  // Each screen size reads the one before it when it has no number of its own, so a nav that only has a desktop
+  // number (or the old maxColumns) never asks for more columns than it has on a smaller screen.
+  const grid = $derived.by(() => {
+    const desktop = toColumns(columns?.desktop) ?? toColumns(maxColumns) ?? 5;
+    const tablet = toColumns(columns?.tablet) ?? Math.min(3, desktop);
+    const mobile = toColumns(columns?.mobile) ?? Math.min(2, tablet);
+    return { mobile, tablet, desktop };
+  });
 
   // The scrolling, arrows and fades are the web component's. Until it loads, the CSS below lays the row out.
   onMount(() => {
@@ -94,7 +113,9 @@
       size={look.size}
       arrangement={look.arrangement}
       palette={paletteName}
-      style:--spn-ui-category-nav-columns={columns}
+      style:--spn-ui-category-nav-columns-m={grid.mobile}
+      style:--spn-ui-category-nav-columns-t={grid.tablet}
+      style:--spn-ui-category-nav-columns-d={grid.desktop}
     >
       {#if up && look.arrangement === "row"}
         <spn-ui-category-nav-item role="listitem">
@@ -127,7 +148,6 @@
     /* Layout */
     --spn-ui-category-nav-gap: .5rem;
     --spn-ui-category-nav-grid-gap: 1rem;
-    --spn-ui-category-nav-columns: 5;
     --spn-ui-category-nav-fade-length: 3rem;
 
     /* The scroll arrows: a white circle with a light border and a soft shadow, a tinted face on hover */
@@ -184,8 +204,21 @@
 
   :global(spn-ui-category-nav:not(:defined)[arrangement="grid"]) {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--spn-ui-category-nav-columns-m, 2), minmax(0, 1fr));
     overflow: visible;
+  }
+
+  /* The same breakpoints as the hero and the collection block: tablet from 668px, desktop from 1025px */
+  @media (min-width: 668px) {
+    :global(spn-ui-category-nav:not(:defined)[arrangement="grid"]) {
+      grid-template-columns: repeat(var(--spn-ui-category-nav-columns-t, 3), minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1025px) {
+    :global(spn-ui-category-nav:not(:defined)[arrangement="grid"]) {
+      grid-template-columns: repeat(var(--spn-ui-category-nav-columns-d, 5), minmax(0, 1fr));
+    }
   }
 
   :global(spn-ui-category-nav-item:not(:defined)) {

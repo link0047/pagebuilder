@@ -1,5 +1,5 @@
 import { defineComponent } from "../defineComponent";
-import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection } from "../control-schema";
+import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection, blockShapeControl } from "../control-schema";
 import { generateId } from "#lib/utils/unique-id-generator.js";
 import RecommendationBlock from "#lib/components/spn-ui/RecommendationBlock.svelte";
 import { RecommendationThumb } from "../section-thumbnails/index";
@@ -29,6 +29,7 @@ export const recommendationBlock = defineComponent({
         icon: "styling",
         collapsed: true,
         controls: [
+          blockShapeControl(),
           // Title Color moved into each heading (headingsSection -> Type card).
           {
             type: "colorpicker",

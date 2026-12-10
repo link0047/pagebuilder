@@ -1,5 +1,5 @@
 import { defineComponent } from "../defineComponent";
-import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection } from "../control-schema";
+import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection, blockShapeControl } from "../control-schema";
 import FeaturedCategories from "#lib/components/spn-ui/FeaturedCategories.svelte";
 import { CategoriesThumb } from "../section-thumbnails/index";
 
@@ -16,6 +16,7 @@ export const featuredCategories = defineComponent({
         icon: "styling",
         collapsed: true,
         controls: [
+          blockShapeControl(),
           {
             type: "colorpicker",
             label: "Background Color",

@@ -90,8 +90,6 @@ class SpnUiCategoryNav extends HTMLElement {
           display: block;
           position: relative;
           box-sizing: border-box;
-          /* The grid's column count reads the width of this element */
-          container-type: inline-size;
         }
 
         :host([hidden]) { display: none; }
@@ -149,26 +147,28 @@ class SpnUiCategoryNav extends HTMLElement {
         :host([arrangement="grid"]) .track {
           grid-auto-flow: row;
           grid-auto-columns: auto;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
           overflow: visible;
           scroll-snap-type: none;
           -webkit-mask-image: none;
           mask-image: none;
         }
 
-        @container (min-width: 768px) {
+        /* Columns per screen size, the same breakpoints as the hero and the collection block. The page sets the
+           three counts on this element. */
+        :host([arrangement="grid"]) .track {
+          grid-template-columns: repeat(var(--spn-ui-category-nav-columns-m, 2), minmax(0, 1fr));
+        }
+
+        @media (min-width: 668px) {
           :host([arrangement="grid"]) .track {
             gap: var(--spn-ui-category-nav-grid-gap, 1rem);
-            grid-template-columns: repeat(var(--spn-ui-category-nav-columns, 5), minmax(0, 1fr));
+            grid-template-columns: repeat(var(--spn-ui-category-nav-columns-t, 3), minmax(0, 1fr));
           }
         }
 
-        @supports not (container-type: inline-size) {
-          @media (min-width: 768px) {
-            :host([arrangement="grid"]) .track {
-              gap: var(--spn-ui-category-nav-grid-gap, 1rem);
-              grid-template-columns: repeat(var(--spn-ui-category-nav-columns, 5), minmax(0, 1fr));
-            }
+        @media (min-width: 1025px) {
+          :host([arrangement="grid"]) .track {
+            grid-template-columns: repeat(var(--spn-ui-category-nav-columns-d, 5), minmax(0, 1fr));
           }
         }
 

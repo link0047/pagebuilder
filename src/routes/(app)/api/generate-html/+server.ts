@@ -9,7 +9,7 @@ import { PurgeCSS } from "purgecss";
 import { parse } from "node-html-parser";
 import { attempt } from "#lib/utils/attempt.js";
 import { sanitizeUrls } from "#lib/utils/url.ts";
-import { BRAND_ORIGINS, resolveBrand, stripBrandUrls } from "#lib/utils/brand-urls.ts";
+import { shortenUrls } from "#lib/utils/brand-urls.ts";
 import PageDocument from "#lib/components/app/PageDocument.svelte";
 // Plain script, inlined into the export when a hero video has a pause button
 import heroVideoControls from "#lib/components/web-components/hero-video-controls.js?raw";
@@ -31,7 +31,7 @@ type ComponentStyles = {
 const styles = componentStyles as ComponentStyles;
 const ORDER = new Map(styles.order.map((file, index) => [file, index]));
 
-// The carousel scripts are served by the brand's own site, which depends on the brand being exported.
+// The carousel scripts are served by the site the HTML is pasted into, so the tags use a relative /static/js/ path.
 const WEB_COMPONENT_SCRIPTS = ["wcag-ui-carousel.js", "wcag-ui-carousel-item.js"];
 // A hero set to video needs the video player, and its pause button needs the progress control
 const VIDEO_SCRIPTS = ["wcag-ui-video.js"];
@@ -184,9 +184,6 @@ export const POST: RequestHandler = async ({ request }) => {
     throw error(400, "Invalid JSON in props parameter");
   }
 
-  // Which site the page is for. Looked up in a fixed list, so a value from the request can't become a URL.
-  const brand = resolveBrand(data.get("brand")?.toString());
-
   const submitted = props.pageTree as RootNode;
   if (!submitted || submitted.type !== "root" || !Array.isArray(submitted.children)) {
     throw error(400, "Invalid or missing pageTree in props");
@@ -208,8 +205,8 @@ export const POST: RequestHandler = async ({ request }) => {
   // Render the full page document (Page + Heading wrapper around Preview),
   // matching what /preview renders. Synchronous and unlikely to fail.
   const result = render(PageDocument, { props: { pageTree } });
-  // Links to the brand's own site become relative, since the HTML is pasted into that site
-  let rawHTML = stripBrandUrls(stripSvelteArtifacts(result.body), brand);
+  // Links to either brand site lose the domain and every other absolute link loses the protocol
+  let rawHTML = shortenUrls(stripSvelteArtifacts(result.body));
 
   // Transform recommendation blocks before minification
   if (hasRecommendationBlock) {
@@ -261,7 +258,7 @@ export const POST: RequestHandler = async ({ request }) => {
   }
 
   const scriptTag = (script: string) =>
-    `<script type="module" src="${BRAND_ORIGINS[brand]}/static/js/${script}"><\/script>`;
+    `<script type="module" src="/static/js/${script}"><\/script>`;
 
   // Comments out of an inlined script, so the page doesn't carry the explanation. Only whole-line // comments and
   // block comments, so a script that inlines must not have a "/*" or a line starting with "//" inside a string.
@@ -277,9 +274,21 @@ export const POST: RequestHandler = async ({ request }) => {
     ...(hasCategoryNav ? [`<script type="module">${withoutComments(categoryNavScript)}<\/script>`] : []),
   ].join("");
 
+  // The scripts on one line. A JS minifier does it safely (joining lines by hand breaks on automatic semicolons
+  // and on a // comment at the end of a line). What newlines it leaves are inside template literals, which hold
+  // CSS in the category nav, where a space is the same as a line break. If it fails the scripts stay as they are.
+  const [scriptError, minifiedScripts] = await attempt(
+    minify(scriptTags, { minifyJS: { module: true }, collapseWhitespace: true })
+  );
+  if (scriptError) console.warn("Could not minify the inline scripts, leaving them as they are:", scriptError);
+  const scripts = scriptError ? scriptTags : minifiedScripts.replace(/\s*\n\s*/g, " ");
+
+  // The CSS on one line. A CSS string can't hold a line break, so turning each one into a space changes nothing.
+  const oneLineCSS = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, " ").trim();
+
   // Generate final HTML
   // minifiedHTML already includes the .page wrapper from PageDocument/Page
-  const finalHTML = `<style>${css}</style>${minifiedHTML}${scriptTags}`;
+  const finalHTML = `<style>${oneLineCSS}</style>${minifiedHTML}${scripts}`;
 
   // Return clean JSON response
   return json({

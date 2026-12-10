@@ -21,32 +21,30 @@ export function resolveBrand(value: unknown): BrandId {
 // Attributes that hold a URL, or (style) CSS with url(...) in it
 const URL_ATTRIBUTES = /(\s(?:href|src|srcset|poster|action|style)=)(["'])(.*?)\2/gi;
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+// The hosts of both brand sites, without www
+const BRAND_HOSTS = new Set(Object.values(BRAND_ORIGINS).map((origin) => new URL(origin).hostname.replace(/^www\./, "")));
+
+// A separator (start of the value, srcset and url(...) punctuation, quotes), then the scheme and // or just //, the
+// host with any port, and the character that follows it ("/", "?" or "#") if there is one
+const ABSOLUTE = /(^|[\s,(;'"])(?:https?:)?\/\/([^\s/?#,)'";]+)([/?#]?)/gi;
 
 /**
- * Turns absolute links to the brand's own site into relative ones:
- *   https://www.spirithalloween.com/c/masks?x=1  ->  /c/masks?x=1
- *   //spirithalloween.com                        ->  /
+ * Shortens the absolute links in the exported HTML, since it is pasted into the brand's site:
+ *   a link to either brand's site loses the domain:  https://www.spirithalloween.com/c/masks?x=1  ->  /c/masks?x=1
+ *   any other link loses the protocol:               https://s7.spirithalloween.com/is/image/a.jpg  ->  //s7.spirithalloween.com/is/image/a.jpg
  *
- * Only attribute values are touched, so visible text that mentions the address stays as written. The host must
- * match exactly (with or without www), so shop.spirithalloween.com and notspirithalloween.com are left alone.
- * Only the brand being exported is stripped: a link to the other brand's site made relative would point at the
- * wrong site once the HTML is pasted in.
+ * Only attribute values are touched, so visible text that mentions the address stays as written. A brand host must
+ * match exactly (with or without www and a port), so shop.spirithalloween.com and notspirithalloween.com keep their
+ * domain and lose only the protocol.
  */
-export function stripBrandUrls(html: string, brand: BrandId): string {
-  const host = new URL(BRAND_ORIGINS[brand]).hostname.replace(/^www\./, "");
-  // Start of the value, a separator (srcset, url(...), quotes) and then the scheme-or-// and host
-  const absolute = new RegExp(
-    `(^|[\\s,(;'"])(?:https?:)?\\/\\/(?:www\\.)?${escapeRegExp(host)}(?::\\d+)?(?:([/?#])|(?=$|[\\s,)'";]))`,
-    "gi"
-  );
-
+export function shortenUrls(html: string): string {
   return html.replace(URL_ATTRIBUTES, (_match, name: string, quote: string, value: string) => {
-    const relative = value.replace(absolute, (_m, before: string, next?: string) =>
-      next === "/" ? `${before}/` : `${before}/${next ?? ""}`
-    );
-    return `${name}${quote}${relative}${quote}`;
+    const shortened = value.replace(ABSOLUTE, (_m, before: string, authority: string, next: string) => {
+      const host = authority.replace(/:\d+$/, "").replace(/^www\./i, "").toLowerCase();
+      return BRAND_HOSTS.has(host)
+        ? `${before}/${next === "/" ? "" : next}`
+        : `${before}//${authority}${next}`;
+    });
+    return `${name}${quote}${shortened}${quote}`;
   });
 }

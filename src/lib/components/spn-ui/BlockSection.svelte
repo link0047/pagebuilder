@@ -8,6 +8,10 @@
 
   export type Alignment = "left" | "center" | "right";
 
+  /** The block's corners, and its header image's. The same three shapes and radii as the hero banner. */
+  export type BlockShape = "squared" | "rounded" | "curved";
+  const SHAPE_RADIUS: Record<BlockShape, string> = { squared: "0", rounded: "1rem", curved: "1.5rem" };
+
   export type TitleSize = "sm" | "md" | "lg" | "xl" | "2xl" | string;
   export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
   export type ImagePlacement = "above" | "below";
@@ -113,6 +117,8 @@
     titleLink?: LinkValue;
     // --- end shim ---
     backgroundColor?: string;
+    /** Unset is rounded (1rem), as every block saved before shapes looks, and leaves the header image's corners square. */
+    shape?: BlockShape;
     layout?: LayoutSpacing;
     hero?: HeroImage;
     imagePlacement?: ImagePlacement;
@@ -132,11 +138,15 @@
     titleWeight,
     titleLink,
     backgroundColor,
+    shape,
     layout,
     hero,
     imagePlacement = "above",
     ...restProps
   }: Props = $props();
+
+  // A value the editor doesn't offer (an old or hand-edited build) counts as unset
+  const radius = $derived(shape && Object.hasOwn(SHAPE_RADIUS, shape) ? SHAPE_RADIUS[shape] : undefined);
 
   // Same value on the server and the client, so SSR output hydrates cleanly
   const uid = $props.id();
@@ -431,6 +441,8 @@
   class="spn-ui-block"
   aria-labelledby={hasHeading ? headingId : undefined}
   style:--spn-ui-block-bg={backgroundColor}
+  style:--spn-ui-block-border-radius={radius}
+  style:--spn-ui-block-media-radius={radius}
   style:--spn-ui-block-title-align={titleAlignment}
   style:--spn-ui-block-heading-gap={gapCss}
   style:--spn-ui-block-padding={paddingStyle}
@@ -498,10 +510,12 @@
     align-items: center;
   }
 
+  /* The header image follows the block's shape once one is picked. Until then it stays square, as before. */
   .spn-ui-block__image {
     display: block;
     width: 100%;
     overflow: hidden;
+    border-radius: var(--spn-ui-block-media-radius, 0);
   }
 
   .spn-ui-block__video {
@@ -509,6 +523,7 @@
     display: block;
     width: 100%;
     overflow: hidden;
+    border-radius: var(--spn-ui-block-media-radius, 0);
   }
 
   .spn-ui-block__video > :global(spn-ui-video) {

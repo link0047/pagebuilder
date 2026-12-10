@@ -8,6 +8,15 @@ const CHIP = { property: "props.variant", in: ["filled", "outlined"], default: "
 const GRID = { property: "props.arrangement", in: ["grid"], default: "row" };
 const ROW = { property: "props.arrangement", in: ["row"], default: "row" };
 
+// The most columns the grid takes. CategoryNav.svelte clamps to the same number, so a hand-edited build can't pass it.
+const MAX_COLUMNS = 12;
+
+const COLUMN_DEVICES = [
+  { id: "mobile", label: "Mobile", columns: 2 },
+  { id: "tablet", label: "Tablet", columns: 3 },
+  { id: "desktop", label: "Desktop", columns: 5 },
+] as const;
+
 // A category link: an image and a name. Add them from the Add menu on the nav.
 const PLACEHOLDER_IMAGE = "https://placehold.co/232x232";
 
@@ -70,7 +79,7 @@ export const categoryNav = defineComponent({
         ]
       },
       {
-        title: "Layout",
+        title: "Arrangement",
         icon: "layout",
         controls: [
           {
@@ -85,15 +94,25 @@ export const categoryNav = defineComponent({
             description: "One row scrolls sideways and snaps to each category, with arrows to page through it (on hover with a mouse, a hint on touch). Grid wraps onto more lines."
           },
           {
-            type: "number",
-            label: "Columns",
-            property: "props.maxColumns",
-            placeholder: "5",
-            min: 1,
-            max: 8,
-            step: 1,
+            // Per screen size, stored as props.columns.mobile, .tablet and .desktop. A build saved before this
+            // (props.maxColumns) reads as Desktop.
+            type: "tabs",
             showWhen: GRID,
-            description: "On wide screens. Narrow screens use two."
+            tabs: COLUMN_DEVICES.map((device) => ({
+              label: device.label,
+              controls: [
+                {
+                  type: "stepper",
+                  label: "Columns",
+                  property: `props.columns.${device.id}`,
+                  defaultValue: device.columns,
+                  min: 1,
+                  max: MAX_COLUMNS,
+                  step: 1,
+                  description: device.id === "mobile" ? `Up to ${MAX_COLUMNS}. The grid wraps onto more lines.` : undefined,
+                },
+              ],
+            })),
           },
           {
             type: "link-field",

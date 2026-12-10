@@ -1,5 +1,5 @@
 import { defineComponent } from "../defineComponent";
-import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection } from "../control-schema";
+import { layoutSection, DEFAULT_LAYOUT, headingsSection, heroSection, blockShapeControl } from "../control-schema";
 import EditorialBlock from "#lib/components/spn-ui/EditorialBlock.svelte";
 import { EditorialThumb } from "../section-thumbnails/index";
 
@@ -16,6 +16,7 @@ export const editorialBlock = defineComponent({
         icon: "styling",
         collapsed: true,
         controls: [
+          blockShapeControl(),
           // Title Color moved into each heading (headingsSection -> Type card).
           {
             type: "colorpicker",
