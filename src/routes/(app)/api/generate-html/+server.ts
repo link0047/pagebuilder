@@ -2,12 +2,13 @@ import type { RequestHandler } from "./$types";
 import type { RootNode, ComponentNode } from "#lib/components/types.ts";
 
 import componentStyles from "#styles/generated/component-styles.json";
-import { error, json } from "@sveltejs/kit";
+import { error } from "@sveltejs/kit";
 import { render } from "svelte/server";
 import { minify } from "html-minifier-terser";
 import { PurgeCSS } from "purgecss";
 import { parse } from "node-html-parser";
 import { attempt } from "#lib/utils/attempt.js";
+import { report, reportMessage } from "#lib/server/report.js";
 import { sanitizeUrls } from "#lib/utils/url.ts";
 import { shortenUrls } from "#lib/utils/brand-urls.ts";
 import PageDocument from "#lib/components/app/PageDocument.svelte";
@@ -125,6 +126,7 @@ function stylesFor(names: Set<string>): string {
     if (!needed) {
       // A component added after the last extract-css run. Its styles are not in the output until it runs again.
       console.warn(`No styles recorded for ${name}. Run scripts/extract-css.js.`);
+      reportMessage(`No styles recorded for ${name}`, "generate-html.styles", { name });
       continue;
     }
     for (const file of needed) files.add(file);
@@ -193,6 +195,8 @@ export const POST: RequestHandler = async ({ request }) => {
   // the properties panel applies on write, run again here because this endpoint can be called without it.
   const pageTree = sanitizeUrls("pageTree", submitted, (path) => {
     console.warn(`Security: blocked an unsafe URL at "${path}" while generating HTML.`);
+    // Only the position in the tree is sent, never the URL itself
+    reportMessage("Blocked an unsafe URL while generating HTML", "generate-html.unsafe-url", { path });
   }) as RootNode;
 
   // Detect which components are used
@@ -229,6 +233,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
   if (minifyError) {
     console.error("Failed to minify HTML:", minifyError);
+    report(minifyError, "generate-html.minify");
     throw error(500, "Failed to minify HTML");
   }
 
@@ -251,6 +256,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
     if (purgeCSSError) {
       console.error("PurgeCSS error:", purgeCSSError);
+      report(purgeCSSError, "generate-html.purge");
       throw error(500, "Failed to purge CSS");
     }
 
@@ -280,7 +286,10 @@ export const POST: RequestHandler = async ({ request }) => {
   const [scriptError, minifiedScripts] = await attempt(
     minify(scriptTags, { minifyJS: { module: true }, collapseWhitespace: true })
   );
-  if (scriptError) console.warn("Could not minify the inline scripts, leaving them as they are:", scriptError);
+  if (scriptError) {
+    console.warn("Could not minify the inline scripts, leaving them as they are:", scriptError);
+    report(scriptError, "generate-html.scripts");
+  }
   const scripts = scriptError ? scriptTags : minifiedScripts.replace(/\s*\n\s*/g, " ");
 
   // The CSS on one line. A CSS string can't hold a line break, so turning each one into a space changes nothing.
@@ -291,7 +300,7 @@ export const POST: RequestHandler = async ({ request }) => {
   const finalHTML = `<style>${oneLineCSS}</style>${minifiedHTML}${scripts}`;
 
   // Return clean JSON response
-  return json({
+  return Response.json({
     success: true,
     html: finalHTML
   });

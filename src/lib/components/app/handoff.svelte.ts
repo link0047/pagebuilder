@@ -7,6 +7,7 @@ import {
 } from "#lib/api/build-handoff.remote.ts";
 import type { getAppState } from "#lib/components/app/app-state.svelte.ts";
 import type { BuildLockState, IncomingEditRequest } from "#lib/types/build-handoff.types.ts";
+import { reportClientMessage, reasonOf } from "#lib/utils/report-client.ts";
 
 type AppState = ReturnType<typeof getAppState>;
 
@@ -125,7 +126,10 @@ export function createHandoff(appState: AppState, hooks: HandoffHooks) {
           handle(next.value);
         }
       } catch (failure) {
-        if (!closed) console.error("Live build lock stopped:", failure);
+        if (!closed) {
+          console.error("Live build lock stopped:", failure);
+          reportClientMessage("Live build lock stopped", "live.build-lock", { reason: reasonOf(failure) });
+        }
       }
     })();
 

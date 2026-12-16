@@ -1,3 +1,5 @@
+import * as Sentry from "@sentry/sveltekit";
+
 // Keeps the logs of the live queries (the builds list, access requests) readable when the database can't be
 // reached, for example while a laptop sleeps or the network is down. Instead of printing the whole error every
 // pass, it logs one short line when checks start failing and one when they recover, and it slows the checks down
@@ -25,7 +27,11 @@ export function watchHealth(label: string) {
     /** A check failed. Only the first one in a row is logged. */
     failed(error: unknown) {
       failures += 1;
-      if (failures === 1) console.error(`[live] ${label} check failed, trying again: ${shortReason(error)}`);
+      if (failures === 1) {
+        console.error(`[live] ${label} check failed, trying again: ${shortReason(error)}`);
+        // Once per run of failures, as a warning: brief database blips are normal
+        Sentry.captureException(error, { level: "warning", tags: { area: "live.check", label } });
+      }
     },
     /** How long to wait before the next check. */
     delay(normalMs: number): number {

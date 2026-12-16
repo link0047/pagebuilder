@@ -15,6 +15,7 @@
   import MenuItem from "#lib/components/wcag-ui/MenuItem.svelte";
   import AppMenu from "./AppMenu.svelte";
   import { getAppState } from "./app-state.svelte";
+  import { reportClient } from "#lib/utils/report-client.ts";
 
   export type RestoredVersion = { version: number; status: string; content: RootNode };
 
@@ -217,6 +218,7 @@
       onrestored({ version: result.version, status: result.status, content: result.content as RootNode });
     } catch (error) {
       console.error("Failed to restore", error);
+      reportClient(error, "save.restore-version", { buildId, version: row.version, baseVersion: currentVersion });
       throw new Error(errorText(error, "Couldn't restore that version."));
     }
   }

@@ -5,6 +5,7 @@
   import { createBuild, getBuild, getBuilds } from "#lib/api/builds.remote.ts";
   import { buildNameDatePrefix } from "#lib/utils/buildName.ts";
   import { getTemplates } from "#lib/api/templates.remote.ts";
+  import { reportClient } from "#lib/utils/report-client.ts";
   import { openBuildAction } from "#lib/api/builds.actions.ts";
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
   import { BRANDS, formatDate } from "#lib/components/app/build-helpers.ts";
@@ -210,6 +211,7 @@
       open = false;
     } catch (error) {
       console.error("Failed to create build:", error);
+      reportClient(error, "save.create-build", { brand, pageType, startedFrom: activeSelection.kind });
       createError = "Couldn't create the build. Try again.";
     } finally {
       isCreating = false;

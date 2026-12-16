@@ -48,6 +48,7 @@
   import AnchorPicker, { ANCHORS, type Anchor } from "./AnchorPicker.svelte";
   import Separator from "#lib/components/wcag-ui/Separator.svelte";
   import { sanitizeUrls } from "#lib/utils/url.ts";
+  import { reportClientMessage } from "#lib/utils/report-client.ts";
 
   const BUILD_TYPE_NAMES: Record<string, string> = { homepage: "Homepage", category: "Category page", freeform: "Freeform page" };
 
@@ -85,9 +86,16 @@
 
   // Walks objects and arrays too, so a value like { href, external } written
   // to `props.headings.0.link` is checked, not just plain string writes.
+  // Typing a bad address fires this on every key, so each property is reported once while the panel is open.
+  const reportedUnsafe = new Set<string>();
+
   function sanitizeValue(property: string, value: unknown): unknown {
     return sanitizeUrls(property, value, (path) => {
       console.warn(`Security: blocked an unsafe URL written to "${path}".`);
+      if (reportedUnsafe.has(path)) return;
+      reportedUnsafe.add(path);
+      // The property path only, never the URL
+      reportClientMessage("Blocked an unsafe URL in the properties panel", "security.unsafe-url", { path });
     });
   }
 

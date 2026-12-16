@@ -1,6 +1,7 @@
 import { command, form, getRequestEvent, query } from "$app/server";
 import { auth } from "#lib/server/auth.js";
 import { requireAuth } from "#lib/server/session.js";
+import { report } from "#lib/server/report.js";
 import { uploadToCloudinary } from "#lib/server/cloudinary.js";
 import { InvalidImageError, readRasterDataUrl } from "#lib/server/image-upload.ts";
 import { sql } from "#lib/server/database/index.js";
@@ -42,6 +43,7 @@ export const updateProfile = form(updateProfileSchema, async ({ name }): Promise
     return { ok: true, name };
   } catch (error) {
     console.error("Failed to update profile", error);
+    report(error, "account.updateProfile");
     return { ok: false, error: "Couldn't save your name. Try again." };
   }
 });
@@ -68,6 +70,7 @@ export const changePassword = form(changePasswordSchema, async (data): Promise<A
     }
     if (isNotFresh(error)) return { ok: false, error: SIGN_IN_AGAIN };
     console.error("Failed to change password", error);
+    report(error, "account.changePassword");
     return { ok: false, error: "Couldn't change your password. Try again." };
   }
 });
@@ -90,6 +93,7 @@ export const uploadAvatar = command(uploadAvatarSchema, async ({ base64 }): Prom
   } catch (error) {
     if (error instanceof InvalidImageError) return { ok: false, error: error.message };
     console.error("Failed to upload profile photo", error);
+    report(error, "account.uploadAvatar");
     return { ok: false, error: "Couldn't save your photo. Try again." };
   }
 });
@@ -104,6 +108,7 @@ export const removeAvatar = command(async (): Promise<AccountResult> => {
     return { ok: true, image: null };
   } catch (error) {
     console.error("Failed to remove profile photo", error);
+    report(error, "account.removeAvatar");
     return { ok: false, error: "Couldn't remove your photo. Try again." };
   }
 });
@@ -207,6 +212,7 @@ export const signOutDevice = command(signOutDeviceSchema, async ({ id }): Promis
   } catch (error) {
     if (isNotFresh(error)) return { ok: false, error: SIGN_IN_AGAIN };
     console.error("Failed to sign out a device", error);
+    report(error, "account.signOutDevice");
     return { ok: false, error: "Couldn't sign that device out. Try again." };
   }
 });
@@ -221,6 +227,7 @@ export const signOutOtherDevices = command(async (): Promise<AccountResult> => {
   } catch (error) {
     if (isNotFresh(error)) return { ok: false, error: SIGN_IN_AGAIN };
     console.error("Failed to sign out other devices", error);
+    report(error, "account.signOutOtherDevices");
     return { ok: false, error: "Couldn't sign out your other devices. Try again." };
   }
 });

@@ -13,6 +13,7 @@
   import { getAppState } from "#lib/components/app/app-state.svelte.ts";
   import { filtersFromParams, filtersToParams, VIEWER_SCOPES, type StartingPoint } from "#lib/components/app/build-filters.ts";
   import { savePreference } from "#lib/api/settings.remote.js";
+  import { reportClientMessage, reasonOf } from "#lib/utils/report-client.ts";
   import type { Filters, SortKey } from "#lib/components/app/build-filters.ts";
   import type { Build, BuildAction, ViewMode } from "#lib/components/app/build.types.ts";
   import type { BrandId, BuildListItem } from "#lib/types/builds.types.ts";
@@ -81,7 +82,10 @@
           if (untrack(() => loadState) === "ready") items = next.value;
         }
       } catch (error) {
-        if (!closed) console.error("Live updates for the builds list stopped:", error);
+        if (!closed) {
+          console.error("Live updates for the builds list stopped:", error);
+          reportClientMessage("Live updates for the builds list stopped", "live.build-list", { reason: reasonOf(error) });
+        }
       }
     })();
 

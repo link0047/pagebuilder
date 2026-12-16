@@ -14,6 +14,7 @@ import type { User } from "better-auth";
 import { parseRole, roleCan, type AccessRequest, type Capability, type Role } from "#lib/types/roles.types.js";
 import type { Preferences } from "#lib/types/settings.types.js";
 
+import * as Sentry from "@sentry/sveltekit";
 import { getContext, setContext } from "svelte";
 import { PREVIEW_WIDTHS, type PreviewMode } from "#lib/constants/breakpoints.ts";
 import { getComponentDefinition } from "./component-registry";
@@ -472,6 +473,17 @@ class AppState {
   ): void {
     if (!buildData || buildData.type !== "root") {
       console.error("Invalid build data: expected a root node");
+      // Only the shape is sent, never the content. A build that won't open is a data problem worth knowing about.
+      const received = buildData as unknown as { type?: unknown } | null | undefined;
+      Sentry.captureMessage("Invalid build data: expected a root node", {
+        level: "error",
+        tags: { area: "app-state.loadBuild" },
+        extra: {
+          buildId: buildId ?? null,
+          received: received === null ? "null" : typeof received,
+          nodeType: typeof received?.type === "string" ? received.type : null,
+        },
+      });
       return;
     }
 

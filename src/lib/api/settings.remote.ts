@@ -2,6 +2,7 @@ import { query, command } from "$app/server";
 import { sql } from "#lib/server/database/index.js";
 import { requireAuth } from "#lib/server/session.js";
 import { jsonb } from "#lib/server/builds/queries.js";
+import { report } from "#lib/server/report.js";
 import { savePreferenceSchema, saveNotificationSchema } from "#lib/schema/settings.js";
 import {
   rowToSettings,
@@ -63,6 +64,7 @@ export const savePreference = command(savePreferenceSchema, async ({ key, value 
     return { ok: true };
   } catch (error) {
     console.error("Failed to save preference", key, error);
+    report(error, "settings.savePreference", { key });
     return { ok: false, error: "Couldn't save that. Try again." };
   }
 });
@@ -87,6 +89,7 @@ export const saveNotification = command(saveNotificationSchema, async ({ group, 
     return { ok: true };
   } catch (error) {
     console.error("Failed to save notification", group, key, error);
+    report(error, "settings.saveNotification", { group, key });
     return { ok: false, error: "Couldn't save that. Try again." };
   }
 });

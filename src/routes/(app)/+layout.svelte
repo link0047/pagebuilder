@@ -43,6 +43,7 @@
   import { inspectHtml } from "#lib/utils/copy-check.ts";
   import { screenshot } from "#lib/utils/screenshot/index.ts";
   import { attempt } from "#lib/utils/attempt.ts";
+import { reportClient, reportClientMessage, reasonOf } from "#lib/utils/report-client.ts";
   import { getInitials } from "#lib/utils/getInitials.ts";
   import { generateBuildName } from "#lib/utils/buildName.ts";
   import { downloadHTML } from "#lib/utils/fileUtils.ts";
@@ -190,7 +191,10 @@
           appState.setAccessRequests(next.value);
         }
       } catch (error) {
-        if (!closed) console.error("Live access requests stopped:", error);
+        if (!closed) {
+          console.error("Live access requests stopped:", error);
+          reportClientMessage("Live access requests stopped", "live.access-requests", { reason: reasonOf(error) });
+        }
       }
     })();
 
@@ -322,10 +326,13 @@
       fetch("/api/generate-html", { method: "POST", body: formData })
     );
 
+    // A bad status came from the server, which reports its own errors. A failed request is the browser's to report.
+    if (fetchError) reportClient(fetchError, "copy.generate");
     if (fetchError || !response.ok) return null;
 
     const [parseError, res] = await attempt(response.json());
 
+    if (parseError) reportClient(parseError, "copy.generate.parse");
     if (parseError || !res.success || !res.html) return null;
 
     cachedHTML = res.html;
@@ -442,6 +449,7 @@
       save.set("saved", 2500);
     } catch (error) {
       console.error("Failed to save the library item", error);
+      reportClient(error, "save.library-item", { kind: item.kind, id: item.id, revision: item.revision });
       const status = (error as { status?: number })?.status;
       if (status === 409) {
         save.set("conflict");
@@ -492,6 +500,7 @@
       notify(`Saved as “${created.name}”.${item.kind === "section" ? " It is private until you share it." : ""}`);
     } catch (error) {
       console.error("Failed to save as new", error);
+      reportClient(error, "save.library-as-new", { kind: item.kind });
       notify(errorMessage(error, "Couldn't save a copy. Try again."));
     } finally {
       conflictBusy = null;
@@ -529,6 +538,7 @@
       conflictOpen = false;
     } catch (error) {
       console.error("Failed to reload the library item", error);
+      reportClient(error, "library.reload", { kind: item.kind, id: item.id });
       notify(errorMessage(error, "Couldn't open the latest version. Try again."));
     } finally {
       conflictBusy = null;
@@ -573,6 +583,8 @@
       save.set("saved", 2500);
     } catch (error) {
       console.error("Failed to save build", error);
+      // Ids and versions only, never the content. A 409 or 423 has a status and is skipped: those are expected.
+      reportClient(error, "save.build", { buildId: id, isNew, auto, baseVersion: appState.currentVersion });
       const status = (error as { status?: number })?.status;
       save.set(status === 409 || status === 423 ? "conflict" : "error");
     } finally {
@@ -772,6 +784,7 @@
       if (status === "In Review" || status === "Approved") takeThumbnail(id);
     } catch (error) {
       console.error("Failed to change status", error);
+      reportClient(error, "save.status", { buildId: id, status });
       notify(errorMessage(error, "Couldn't change the status."));
     }
   }
@@ -1003,7 +1016,8 @@
     const interval = setInterval(async () => {
       try {
         await refreshLock({ id });
-      } catch {
+      } catch (error) {
+        reportClient(error, "lock.refresh", { buildId: id });
         save.set("conflict"); // the lock was lost; stop the user from saving over someone else
       }
     }, 3 * 60 * 1000);

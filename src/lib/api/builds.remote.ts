@@ -17,6 +17,7 @@ import {
 import { syncUsages } from "#lib/server/builds/usages.js";
 import { recordVersion, recordStatusVersion } from "#lib/server/builds/versions.js";
 import { recordActivity } from "#lib/server/activity.js";
+import { report, reportMessage } from "#lib/server/report.js";
 import { watchHealth } from "#lib/server/live.ts";
 import {
   createBuildSchema,
@@ -323,6 +324,7 @@ export const setBuildThumbnail = command(setBuildThumbnailSchema, async ({ id, t
 export const reportThumbnailFailure = command(reportThumbnailFailureSchema, async ({ buildId, stage, message }) => {
   const user = requireAuth();
   console.error(`[thumbnail] ${stage} failed for build ${buildId}, user ${user.id}: ${message}`);
+  reportMessage(`Thumbnail ${stage} failed`, "builds.thumbnail", { stage, buildId, message: String(message).slice(0, 300) });
   return { success: true };
 });
 
@@ -445,6 +447,7 @@ async function copyThumbnail(url: string | null, newId: string): Promise<string 
     return await uploadToCloudinary(new Blob([bytes], { type }), `builds/${newId}`);
   } catch (failure) {
     console.error("Failed to copy the thumbnail of a duplicated build", failure);
+    report(failure, "builds.copyThumbnail");
     return null;
   }
 }

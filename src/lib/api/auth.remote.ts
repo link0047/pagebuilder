@@ -3,6 +3,7 @@ import { APIError } from "better-auth";
 import { form, getRequestEvent, query } from "$app/server";
 import { auth } from "#lib/server/auth.ts";
 import { sql } from "#lib/server/database/index.ts";
+import { report } from "#lib/server/report.ts";
 import { signupSchema, loginSchema, resetPasswordSchema, forgotPasswordSchema } from "#lib/schema/auth.ts";
 
 export const signup = form(signupSchema, async ({ team, brands, ...user }) => {
@@ -11,6 +12,7 @@ export const signup = form(signupSchema, async ({ team, brands, ...user }) => {
 		const created = await auth.api.signUpEmail({ body: user });
 		userId = created.user.id;
 	} catch (error) {
+		if (!(error instanceof APIError)) report(error, "auth.signup");
 		return {
 			error: error instanceof APIError ? error.body?.message : "Failed to sign up"
 		};
@@ -29,6 +31,7 @@ export const signup = form(signupSchema, async ({ team, brands, ...user }) => {
 		`;
 	} catch (error) {
 		console.error("Failed to save the access request", error);
+		report(error, "auth.signup.profile");
 	}
 
 	// New accounts wait for an admin, so the next page says so.
@@ -40,6 +43,7 @@ export const login = form(loginSchema, async (user) => {
 		const { request } = getRequestEvent();
 		await auth.api.signInEmail({ body: user, headers: request.headers });
 	} catch (error) {
+		if (!(error instanceof APIError)) report(error, "auth.login");
 		return {
 			error: error instanceof APIError ? error.body?.message : "Invalid email or password"
 		};
@@ -53,6 +57,7 @@ export const signout = form(async () => {
 		const { request } = getRequestEvent();
     await auth.api.signOut({ headers: request.headers });
 	} catch (error) {
+		if (!(error instanceof APIError)) report(error, "auth.signout");
 		return {
 			error: error instanceof APIError ? error.body?.message : "Failed to sign out"
 		};
@@ -70,6 +75,7 @@ export const resetPassword = form(resetPasswordSchema , async (data) => {
 			headers: request.headers
 		});
 	} catch (error) {
+		if (!(error instanceof APIError)) report(error, "auth.resetPassword");
 		return {
       error: error instanceof APIError ? error.body?.message : "Invalid or expired reset link"
     };
@@ -92,6 +98,7 @@ export const forgotPassword = form(forgotPasswordSchema, async (data) => {
 
     return { success: true };
   } catch (error) {
+    if (!(error instanceof APIError)) report(error, "auth.forgotPassword");
     return {
       error: error instanceof APIError ? error.body?.message : "Failed to send reset email"
     };
