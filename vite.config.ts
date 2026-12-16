@@ -1,13 +1,21 @@
 import adapter from "@sveltejs/adapter-vercel";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { sveltekit } from "@sveltejs/kit/vite";
-import { sentryVitePlugin } from "@sentry/vite-plugin";
+import { sentrySvelteKit } from "@sentry/sveltekit/vite";
 import { defineConfig } from "vite";
 
 export default defineConfig({
   // Source maps are generated but not referenced from the shipped JS; Sentry gets them at build time
   build: { sourcemap: "hidden" },
   plugins: [
+    // Must come before sveltekit(). It also points Sentry's browser tracing at $app/state on SvelteKit 3.
+    sentrySvelteKit({
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      // Local builds without a token skip the upload
+      autoUploadSourceMaps: Boolean(process.env.SENTRY_AUTH_TOKEN),
+    }),
     sveltekit({
       // Consult https://svelte.dev/docs/kit/integrations
       // for more information about preprocessors
@@ -44,13 +52,6 @@ export default defineConfig({
         }
       }
     }),
-    // Goes after the other plugins. Without SENTRY_AUTH_TOKEN (local builds) the upload is skipped.
-    sentryVitePlugin({
-      org: process.env.SENTRY_ORG,
-      project: process.env.SENTRY_PROJECT,
-      authToken: process.env.SENTRY_AUTH_TOKEN,
-      disable: !process.env.SENTRY_AUTH_TOKEN,
-    })
   ],
   server: { hmr: { protocol: "ws", host: "localhost" } },
   optimizeDeps: { exclude: ["@sveltejs/kit/vite"] }

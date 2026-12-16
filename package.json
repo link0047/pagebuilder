@@ -14,7 +14,6 @@
 		"test": "node --env-file=.env scripts/migrate-heading.js --build 790b0c8d-4400-4ded-94a4-64112c392560"
 	},
 	"devDependencies": {
-		"@sentry/vite-plugin": "^11.25.0",
 		"@sveltejs/adapter-vercel": "^7.0.5",
 		"@sveltejs/kit": "^3.4.1",
 		"@sveltejs/vite-plugin-svelte": "^7.3.2",
