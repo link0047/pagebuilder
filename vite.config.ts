@@ -36,7 +36,7 @@ export default defineConfig({
           "img-src": ["self", "data:", "https:"],
           "font-src": ["self"],
           "worker-src": ["self", "blob:"],
-          "connect-src": ["self"],
+          "connect-src": ["self", "https://*.ingest.us.sentry.io"],
           "frame-ancestors": ["self"],
           "base-uri": ["self"],
           "form-action": ["self"],
