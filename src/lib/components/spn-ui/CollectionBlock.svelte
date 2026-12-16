@@ -139,6 +139,14 @@
     };
   });
 
+  // The same per-device values for the CSS below, which lays the cards out before the carousel script has run.
+  // The script reads the breakpoints attribute, which CSS cannot, so they are also sent as variables.
+  const preload = $derived({
+    m: resolvedBreakpoints[BREAKPOINTS.mobile],
+    t: resolvedBreakpoints[BREAKPOINTS.tablet],
+    d: resolvedBreakpoints[BREAKPOINTS.desktop],
+  });
+
   // Accessible name: the author's, or the first heading's text
   const carouselLabel = $derived.by(() => {
     if (label?.trim()) return label.trim();
@@ -241,6 +249,12 @@
   <div
     class="spn-ui-collection-block__content"
     style:--wcag-ui-carousel-item-aspect-ratio={itemAspectRatio}
+    style:--spn-ui-collection-cards-m={preload.m.slidesPerView || 1}
+    style:--spn-ui-collection-cards-t={preload.t.slidesPerView || 1}
+    style:--spn-ui-collection-cards-d={preload.d.slidesPerView || 1}
+    style:--spn-ui-collection-gap-m={preload.m.gap}
+    style:--spn-ui-collection-gap-t={preload.t.gap}
+    style:--spn-ui-collection-gap-d={preload.d.gap}
   >
     <wcag-ui-carousel
       label={carouselLabel}
@@ -263,5 +277,40 @@
   .spn-ui-collection-block__content {
     box-sizing: border-box;
     padding-inline: 0.25rem;
+  }
+
+  /*
+    Until the carousel script has run, the element is unknown and its cards would stack as plain inline content.
+    This puts them in one row at the width the script will use, so nothing jumps when it takes over. The row scrolls,
+    so the cards are still reachable if the script never loads. It stops matching the moment the element is defined.
+    The arrows' side space is not counted here, so inline arrows make the real cards a little narrower.
+    668 / 1025 mirror BREAKPOINTS.tablet / .desktop. CSS can't read the JS constant, so keep these in sync with
+    #lib/constants/breakpoints.js.
+  */
+  wcag-ui-carousel:not(:defined) {
+    --cards: var(--spn-ui-collection-cards-m);
+    --gap: var(--spn-ui-collection-gap-m);
+
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: calc((100% - (var(--cards) - 1) * var(--gap)) / var(--cards));
+    column-gap: var(--gap);
+    align-items: start;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  @media (min-width: 668px) {
+    wcag-ui-carousel:not(:defined) {
+      --cards: var(--spn-ui-collection-cards-t);
+      --gap: var(--spn-ui-collection-gap-t);
+    }
+  }
+
+  @media (min-width: 1025px) {
+    wcag-ui-carousel:not(:defined) {
+      --cards: var(--spn-ui-collection-cards-d);
+      --gap: var(--spn-ui-collection-gap-d);
+    }
   }
 </style>
