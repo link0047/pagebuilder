@@ -88,6 +88,11 @@
     color: var(--spn-ui-paragraph-color-m);
     max-width: var(--spn-ui-paragraph-width-m);
     text-wrap: var(--spn-ui-paragraph-text-wrap, wrap);
+
+    /* What free-form placement reads for its width and max width (see freeform.css). Passing them as variables,
+       not as competing rules, means the result no longer depends on which stylesheet comes last. */
+    --spn-ui-freeform-width: 100%;
+    --spn-ui-freeform-max-width: var(--spn-ui-paragraph-width-m);
   }
 
   /* 668 / 1025 mirror BREAKPOINTS.tablet / .desktop. CSS can't read the JS constant, so keep these in sync with #lib/constants/breakpoints.js. */
@@ -97,6 +102,7 @@
       line-height: var(--spn-ui-paragraph-line-height-t);
       color: var(--spn-ui-paragraph-color-t);
       max-width: var(--spn-ui-paragraph-width-t);
+      --spn-ui-freeform-max-width: var(--spn-ui-paragraph-width-t);
     }
   }
 
@@ -106,6 +112,7 @@
       line-height: var(--spn-ui-paragraph-line-height-d);
       color: var(--spn-ui-paragraph-color-d);
       max-width: var(--spn-ui-paragraph-width-d);
+      --spn-ui-freeform-max-width: var(--spn-ui-paragraph-width-d);
     }
   }
 

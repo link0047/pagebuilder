@@ -6,6 +6,10 @@
   max-content with a 100% cap keeps long text from wrapping at the space left of the anchor point: it wraps
   at the container's width instead, and the translate keeps it inside at both ends.
 
+  A component that sets its own width or max width (the paragraph) passes it in --spn-ui-freeform-width and
+  --spn-ui-freeform-max-width, so the two rules agree whatever order the stylesheets load in. Without them the
+  defaults below apply.
+
   The class is tripled so it wins over a component's own positioning whatever order the stylesheets load.
   668 / 1025 mirror BREAKPOINTS.tablet / .desktop; keep them in sync with #lib/constants/breakpoints.js.
 */
@@ -14,8 +18,8 @@
   left: var(--spn-ui-freeform-x-m);
   top: var(--spn-ui-freeform-y-m);
   translate: calc(-1 * var(--spn-ui-freeform-x-m)) calc(-1 * var(--spn-ui-freeform-y-m));
-  width: max-content;
-  max-width: 100%;
+  width: var(--spn-ui-freeform-width, max-content);
+  max-width: var(--spn-ui-freeform-max-width, 100%);
   margin: 0;
 }
 

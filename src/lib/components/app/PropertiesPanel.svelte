@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import type { PageSection } from "#lib/components/page-tree.types.ts";
   import type { ControlSchema } from "./component-schema";
 
   import { getAppState } from "./app-state.svelte";
