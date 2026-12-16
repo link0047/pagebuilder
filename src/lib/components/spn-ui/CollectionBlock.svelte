@@ -37,6 +37,8 @@
       hoverReveal?: boolean;
       /** Keep arrows at the ends, dimmed, instead of hiding them */
       persistent?: boolean;
+      /** Shape of the arrow buttons. "default" is a tall rectangle, or a circle when the arrows are grouped. */
+      shape?: "default" | "circle" | "squared" | "squared-rounded";
     };
     dots?: {
       show?: boolean;
@@ -164,6 +166,9 @@
     });
   });
 
+  // "default" writes no attribute, so the carousel picks its own look for the arrow position
+  const buttonShapeAttr = $derived(arrows.shape && arrows.shape !== "default" ? arrows.shape : undefined);
+
   const paginationAttr = $derived(
     dots.show === false
       ? "false"
@@ -241,6 +246,7 @@
       label={carouselLabel}
       breakpoints={JSON.stringify(resolvedBreakpoints)}
       controls={controlsAttr}
+      button-shape={buttonShapeAttr}
       pagination={paginationAttr}
       autoplay={autoplayAttr}
       loop={loop ? "" : undefined}

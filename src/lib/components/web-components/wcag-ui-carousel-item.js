@@ -24,7 +24,7 @@ class WCAGUICarouselItem extends HTMLElement {
           position: relative;
           display: block;
           contain: content;
-          scroll-snap-align: start;
+          scroll-snap-align: var(--wcag-ui-carousel-snap-align, start);
           scroll-snap-stop: always;
           box-sizing: border-box;
         }

@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/sveltekit";
 import { redirect } from "@sveltejs/kit";
 import { svelteKitHandler } from "better-auth/svelte-kit";
 import {
@@ -37,11 +38,15 @@ const authHandle: Handle = async ({ event, resolve }) => {
 
   if (error) {
     console.error("[auth] getSession failed:", error);
+    // Caught here, so it never reaches handleError: report it explicitly
+    Sentry.captureException(error, { tags: { area: "auth.getSession" } });
   }
 
   if (session) {
     event.locals.session = session.session;
     event.locals.user = session.user;
+    // Id only (no email or name) so Sentry groups errors by affected user
+    Sentry.setUser({ id: session.user.id });
   }
 
   // route.id is null for remote functions, better-auth's own endpoints, static
@@ -58,9 +63,9 @@ const authHandle: Handle = async ({ event, resolve }) => {
   return svelteKitHandler({ event, resolve, auth, building });
 };
 
-export const handle = sequence(securityHandle, authHandle);
+export const handle = sequence(Sentry.sentryHandle(), sequence(securityHandle, authHandle));
 
-export const handleError: HandleServerError = (input) => {
+export const handleError: HandleServerError = Sentry.handleErrorWithSentry((input) => {
   const { kind, error, event } = input;
 
   if (kind === "unknown" || kind === "validation") {
@@ -79,4 +84,12 @@ export const handleError: HandleServerError = (input) => {
       message: error instanceof Error ? error.message : "Internal Error",
     };
   }
-};
+
+  // Production: a friendly message plus a reference id that matches the Sentry event
+  if (kind === "unknown") {
+    return {
+      message: "Something went wrong on our side.",
+      errorId: Sentry.lastEventId() ?? crypto.randomUUID(),
+    };
+  }
+});

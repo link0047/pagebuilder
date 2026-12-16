@@ -5,16 +5,18 @@
 import type { Session, User } from "better-auth";
 
 declare global {
-	namespace App {
-		// interface Error {}
-		interface Locals {
-			session?: Session
-			user?: User
-		}
-		// interface PageData {}
-		// interface PageState {}
-		// interface Platform {}
-	}
+  namespace App {
+    interface Error {
+      errorId?: string
+    }
+    interface Locals {
+      session?: Session
+      user?: User
+    }
+    // interface PageData {}
+    // interface PageState {}
+    // interface Platform {}
+  }
 }
 
 export {};

@@ -48,6 +48,9 @@ const html = (strings, ...values) => String.raw(strings, ...values);
  * @property {number} [slidesPerView]
  * @property {number} [slidesPerGroup]
  * @property {string} [gap]
+ * @property {"start" | "center"} [slideAlign]
+ * @property {ControlsOptions | false} [controls]
+ * @property {PaginationOptions | false} [pagination]
  */
 
 const PREV_ICON_STD =
@@ -68,12 +71,27 @@ const NEXT_ICON_GROUPED =
  *   slides-per-group  {number}  - slides advanced per prev/next               (default: 1)
  *   gap               {string}  - CSS gap between slides                       (default: "1rem")
  *   starting-index    {number}  - 1-based slide to start on                   (default: 1)
- *   breakpoints       {string}  - JSON: { "768": { slidesPerView: 3 } }
+ *   breakpoints       {string}  - JSON: { "768": { slidesPerView: 3 } }. Each entry may set slidesPerView,
+ *                                 slidesPerGroup, gap, slideAlign, controls and pagination (false or an options
+ *                                 object). A key an entry leaves out falls back to the element's own attribute.
  *   pagination        {string}  - "false" | JSON PaginationOptions            (default: on)
  *   controls          {string}  - "false" | JSON ControlsOptions              (default: on)
  *   equal-height          {string} - "" | "auto" | "uniform" | <CSS length>
  *   equal-height-samples  {number} - leading slides to measure for "uniform"
  *   loop              {boolean} - endless loop using cloned slides (needs more slides than slides-per-view)
+ *   slide-align       {string}  - "start" | "center"                         (default: "start")
+ *                                 "center" rests the current slide in the middle so the neighbours peek in on
+ *                                 both sides (try slides-per-view="1.15"). The first and last slides stay flush
+ *                                 with the ends. Meant for one slide (or a bit more) per view. Works with loop.
+ *   button-shape      {string}  - "default" | "circle" | "squared" | "squared-rounded"
+ *                                 Shape of the arrow and pause/play buttons. "default" is a tall rectangle
+ *                                 with a slight radius, except in grouped mode, where it is a circle.
+ *   chevron           {string}  - "standard" | "material"   (default: standard, material in grouped mode)
+ *                                 Which arrow icon the buttons use: the tall slim one or the compact bold one.
+ *                                 Icons slotted in prev-icon / next-icon always win.
+ *
+ * CSS custom properties (set on the carousel; they override button-shape):
+ *   --wcag-ui-carousel-button-width, --wcag-ui-carousel-button-height, --wcag-ui-carousel-button-radius
  *
  * Slots:
  *   prev-icon / next-icon  - custom arrow icon markup (falls back to defaults)
@@ -94,8 +112,10 @@ class WCAGUICarousel extends HTMLElement {
           user-select: none;
           -webkit-user-drag: none;
 
-          --wcag-ui-carousel-button-width: 2rem;
-          --wcag-ui-carousel-button-radius: 50%;
+          /* Button shape: "default" is a tall rectangle; the button-shape attribute swaps these below */
+          --wcag-ui-carousel-button-width: 1.5rem;
+          --wcag-ui-carousel-button-height: 3.75rem;
+          --wcag-ui-carousel-button-radius: .25rem;
           --wcag-ui-carousel-controls-gap: .25rem;
           --wcag-ui-carousel-controls-inset: var(--wcag-ui-carousel-controls-gap);
           --wcag-ui-carousel-slides-per-view: 2;
@@ -105,6 +125,24 @@ class WCAGUICarousel extends HTMLElement {
           --wcag-ui-carousel-dot-color: var(--wcag-ui-carousel-button-color);
           --wcag-ui-carousel-transition-duration: .2s;
           --wcag-ui-carousel-z: 999;
+        }
+
+        :host([data-button-shape="circle"]) {
+          --wcag-ui-carousel-button-width: 2rem;
+          --wcag-ui-carousel-button-height: 2rem;
+          --wcag-ui-carousel-button-radius: 50%;
+        }
+
+        :host([data-button-shape="squared"]) {
+          --wcag-ui-carousel-button-width: 2rem;
+          --wcag-ui-carousel-button-height: 2rem;
+          --wcag-ui-carousel-button-radius: 0;
+        }
+
+        :host([data-button-shape="squared-rounded"]) {
+          --wcag-ui-carousel-button-width: 2rem;
+          --wcag-ui-carousel-button-height: 2rem;
+          --wcag-ui-carousel-button-radius: .375rem;
         }
 
         .status {
@@ -163,7 +201,7 @@ class WCAGUICarousel extends HTMLElement {
           background-color: transparent;
           color: var(--wcag-ui-carousel-button-color);
           width: var(--wcag-ui-carousel-button-width);
-          height: var(--wcag-ui-carousel-button-width);
+          height: var(--wcag-ui-carousel-button-height);
           cursor: pointer;
           transition:
             border-color var(--wcag-ui-carousel-transition-duration) ease-in-out,
@@ -264,7 +302,15 @@ class WCAGUICarousel extends HTMLElement {
           transform: none;
           opacity: 1;
           pointer-events: auto;
-          height: var(--wcag-ui-carousel-button-width);
+          height: var(--wcag-ui-carousel-button-height);
+        }
+
+        /* The rule above ties in specificity with the persistent ":disabled" rule and comes later,
+           so without this the grouped arrows at the first or last slide never looked disabled. */
+        :host([data-controls-mode="grouped"]) .controls .button:disabled {
+          opacity: 0.35;
+          cursor: default;
+          pointer-events: none;
         }
 
         /* Overlay pagination */
@@ -356,6 +402,9 @@ class WCAGUICarousel extends HTMLElement {
       "equal-height-samples",
       "loop",
       "autoplay",
+      "button-shape",
+      "chevron",
+      "slide-align",
     ];
   }
 
@@ -462,6 +511,8 @@ class WCAGUICarousel extends HTMLElement {
 
   /** @type {boolean} */
   #loopWanted = false;
+  /** Where the current slide rests in the track: its start edge, or the middle. @type {"start" | "center"} */
+  #slideAlign = "start";
   /** Clones added at EACH end of the track (0 when not looping). @type {number} */
   #cloneCount = 0;
   /** The real slides the current clones were made from. @type {HTMLElement[]} */
@@ -513,7 +564,9 @@ class WCAGUICarousel extends HTMLElement {
 
     this.#parsePagination(this.getAttribute("pagination"));
     this.#parseControls(this.getAttribute("controls"));
-    this.#equalHeight = this.#resolveEqualHeightMode(this.getAttribute("equal-height"));
+    this.#applyButtonShape();
+    this.#applySlideAlign(this.getAttribute("slide-align"));
+    this.#equalHeight =this.#resolveEqualHeightMode(this.getAttribute("equal-height"));
     this.#equalHeightSamples = this.#resolveEqualHeightSamples(
       this.getAttribute("equal-height-samples")
     );
@@ -616,12 +669,15 @@ class WCAGUICarousel extends HTMLElement {
         if (this.#abortController) this.#setupBreakpoints();
         break;
       case "pagination":
+        if (this.#breakpointSets("pagination")) break;
         this.#parsePagination(newValue);
         this.#applyPlacementAttributes();
         this.#renderControlsRow();
         break;
       case "controls":
+        if (this.#breakpointSets("controls")) break;
         this.#parseControls(newValue);
+        this.#applyButtonShape();
         this.#applyPlacementAttributes();
         this.#renderControlsRow();
         break;
@@ -636,6 +692,17 @@ class WCAGUICarousel extends HTMLElement {
         this.#renderControlsRow();
         this.#updateAutoplayLive();
         this.#scheduleAutoplay();
+        break;
+      case "button-shape":
+        this.#applyButtonShape();
+        break;
+      case "slide-align":
+        if (this.#breakpointSets("slideAlign")) break;
+        this.#applySlideAlign(newValue);
+        break;
+      case "chevron":
+        this.#applyDefaultIcons();
+        this.#renderControlsRow();
         break;
       case "equal-height":
         this.#equalHeight = this.#resolveEqualHeightMode(newValue);
@@ -654,7 +721,7 @@ class WCAGUICarousel extends HTMLElement {
   prev() {
     if (this.#looping) { this.#stepLoop(-1); return; }
     if (this.#isAtStart) return;
-    this.#currentSlide = Math.max(1, this.#currentSlide - this.#slidesPerGroup);
+    this.#currentSlide = this.#previousSlide();
     this.#scrollToSlide(this.#currentSlide);
     this.#afterNavigate();
   }
@@ -718,6 +785,8 @@ class WCAGUICarousel extends HTMLElement {
   get #looping() { return this.#cloneCount > 0; }
   /** @returns {number} */
   get #maxSlideIndex() {
+    // Centred slides can each be the current one, even the last (it just rests flush with the end)
+    if (this.#slideAlign === "center") return Math.max(1, this.#totalSlides);
     return Math.max(1, Math.floor(this.#totalSlides - this.#slidesPerView + 1));
   }
   /** @returns {number} */
@@ -728,8 +797,24 @@ class WCAGUICarousel extends HTMLElement {
     if (this.#totalSlides === 0) return 0;
     return Math.ceil((this.#maxSlideIndex - 1) / this.#slidesPerGroup) + 1;
   }
+  /**
+   * The slide a step back lands on. The last page rests flush with the end, so it can start
+   * earlier than a full group after the previous page (14 slides, 6 in view, 6 per click: the pages
+   * start at 1, 7 and 9). Stepping back from that last page goes to the start of the page before it,
+   * not a whole group back, which would skip into the middle of it.
+   * @returns {number}
+   */
+  #previousSlide() {
+    const current = this.#currentSlide;
+    if (!this.#looping && current >= this.#maxSlideIndex && this.#totalPages > 1) {
+      return Math.max(1, 1 + (this.#totalPages - 2) * this.#slidesPerGroup);
+    }
+    return Math.max(1, current - this.#slidesPerGroup);
+  }
   /** @returns {number} */
   get #currentPage() {
+    // At the end the last dot is active, even when the last step was shorter than a group
+    if (!this.#looping && this.#totalPages > 0 && this.#currentSlide >= this.#maxSlideIndex) return this.#totalPages - 1;
     return Math.min(
       this.#totalPages - 1,
       Math.max(0, Math.round((this.#currentSlide - 1) / this.#slidesPerGroup))
@@ -832,6 +917,61 @@ class WCAGUICarousel extends HTMLElement {
   }
 
   /**
+   * "center" rests the current slide in the middle of the track, so the slides on both sides
+   * peek in (use a fractional slides-per-view such as 1.15). Anything else is "start".
+   * The items read the snap alignment from a custom property, so native swipes snap the same way.
+   * @param {string | null} raw
+   */
+  #applySlideAlign(raw) {
+    const next = raw?.trim().toLowerCase() === "center" ? "center" : "start";
+    const changed = next !== this.#slideAlign;
+    this.#slideAlign = next;
+    this.style.setProperty("--wcag-ui-carousel-snap-align", next);
+    if (changed && this.#abortController && this.#totalSlides > 0) {
+      this.#jumpTo(this.#currentSlide);
+      this.#afterNavigate();
+      this.#updateControlsRowState();
+    }
+  }
+
+  /**
+   * The styles key on data-button-shape. Unknown values fall back to the mode's default.
+   */
+  #applyButtonShape() {
+    const shape = this.getAttribute("button-shape")?.trim().toLowerCase() ?? "";
+    const valid = shape === "circle" || shape === "squared" || shape === "squared-rounded";
+    // Grouped mode defaults to circle, every other mode to the tall rectangle
+    this.setAttribute("data-button-shape", valid ? shape : this.#grouped ? "circle" : "default");
+  }
+
+  /**
+   * "standard" is the tall slim chevron, "material" the compact bold one. Without the
+   * `chevron` attribute grouped mode uses material and the other modes standard.
+   * @returns {"standard" | "material"}
+   */
+  #chevronStyle() {
+    const raw = this.getAttribute("chevron")?.trim().toLowerCase();
+    if (raw === "standard" || raw === "material") return raw;
+    return this.#grouped ? "material" : "standard";
+  }
+
+  /**
+   * @param {"prev" | "next"} dir
+   * @returns {{ viewBox: string, width: string, path: string }}
+   */
+  #chevronIcon(dir) {
+    const material = this.#chevronStyle() === "material";
+    const prev = dir === "prev";
+    return {
+      viewBox: material ? "0 0 24 24" : "0 0 12 24",
+      width: material ? "24" : "12",
+      path: material
+        ? (prev ? PREV_ICON_GROUPED : NEXT_ICON_GROUPED)
+        : (prev ? PREV_ICON_STD : NEXT_ICON_STD),
+    };
+  }
+
+  /**
    * @param {string} name
    * @param {string | null} value
    */
@@ -843,11 +983,14 @@ class WCAGUICarousel extends HTMLElement {
   #applyDefaultIcons() {
     // Only swap the *default* (unslotted) icon markup. If the consumer slotted
     // an icon, it wins and we leave it alone.
-    const grouped = this.#grouped;
-    const prevSvg = this.shadowRoot?.querySelector(".button--prev .icon-prev");
-    const nextSvg = this.shadowRoot?.querySelector(".button--next .icon-next");
-    if (prevSvg) prevSvg.innerHTML = grouped ? PREV_ICON_GROUPED : PREV_ICON_STD;
-    if (nextSvg) nextSvg.innerHTML = grouped ? NEXT_ICON_GROUPED : NEXT_ICON_STD;
+    for (const dir of /** @type {const} */ (["prev", "next"])) {
+      const svg = this.shadowRoot?.querySelector(`.button--${dir} .icon-${dir}`);
+      if (!svg) continue;
+      const icon = this.#chevronIcon(dir);
+      svg.setAttribute("viewBox", icon.viewBox);
+      svg.setAttribute("width", icon.width);
+      svg.innerHTML = icon.path;
+    }
   }
 
   // --- Controls row rendering ---
@@ -918,12 +1061,13 @@ class WCAGUICarousel extends HTMLElement {
       btn.appendChild(slotted.cloneNode(true));
     } else {
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 24 24");
-      svg.setAttribute("width", "24");
+      const icon = this.#chevronIcon(dir);
+      svg.setAttribute("viewBox", icon.viewBox);
+      svg.setAttribute("width", icon.width);
       svg.setAttribute("height", "24");
       svg.setAttribute("aria-hidden", "true");
       svg.setAttribute("fill", "currentColor");
-      svg.innerHTML = dir === "prev" ? PREV_ICON_GROUPED : NEXT_ICON_GROUPED;
+      svg.innerHTML = icon.path;
       btn.appendChild(svg);
     }
 
@@ -1342,13 +1486,20 @@ class WCAGUICarousel extends HTMLElement {
   }
 
   /**
-   * Where an item starts inside the track's scrolling content.
+   * The scrollLeft at which an item rests. With slide-align="start" that is where the item
+   * starts; with "center" it is where the item sits in the middle of the track, clamped to the
+   * scrollable range, so the first and last slides stay flush with the edges instead of leaving
+   * an empty gutter (the neighbour peeks in on one side only). Loop clones remove the clamp.
    * @param {HTMLElement} el
    * @returns {number}
    */
   #itemLeft(el) {
     const first = this.#trackItems()[0];
-    return el.offsetLeft - (first?.offsetLeft ?? 0);
+    const start = el.offsetLeft - (first?.offsetLeft ?? 0);
+    const track = this.#track;
+    if (this.#slideAlign !== "center" || !track) return start;
+    const centered = start - (track.clientWidth - el.offsetWidth) / 2;
+    return Math.min(Math.max(0, centered), Math.max(0, track.scrollWidth - track.clientWidth));
   }
 
   #indexSlides() {
@@ -1460,7 +1611,48 @@ class WCAGUICarousel extends HTMLElement {
     this.#slidesPerView = this.#defaultSlidesPerView;
     this.#slidesPerGroup = this.#defaultSlidesPerGroup;
     this.#gap = this.#defaultGap;
-    if (this.#abortController) this.#applyTrackCSSVars();
+    if (this.#abortController) {
+      this.#applyTrackCSSVars();
+      this.#applyBreakpointOptions(null);
+      this.#renderControlsRow();
+    }
+  }
+
+  /**
+   * The options a breakpoint can override besides the layout numbers: slideAlign, controls and
+   * pagination. A key the matched breakpoint leaves out falls back to the element's own attribute.
+   * @param {BreakpointConfig | null} matched
+   */
+  #applyBreakpointOptions(matched) {
+    this.#applySlideAlign(
+      matched && "slideAlign" in matched ? String(matched.slideAlign) : this.getAttribute("slide-align")
+    );
+    if (matched && "controls" in matched) this.#controls = this.#coerceConfig(matched.controls);
+    else this.#parseControls(this.getAttribute("controls"));
+    if (matched && "pagination" in matched) this.#pagination = this.#coerceConfig(matched.pagination);
+    else this.#parsePagination(this.getAttribute("pagination"));
+    this.#applyButtonShape();
+    this.#applyPlacementAttributes();
+  }
+
+  /**
+   * A breakpoint value for controls or pagination: false turns it off, an object configures it.
+   * @param {unknown} value
+   * @returns {any}
+   */
+  #coerceConfig(value) {
+    if (value === false || value === "false") return null;
+    return value && typeof value === "object" ? value : {};
+  }
+
+  /**
+   * True when the active breakpoint sets this option, so its attribute must not take over.
+   * @param {"slideAlign" | "controls" | "pagination"} key
+   * @returns {boolean}
+   */
+  #breakpointSets(key) {
+    const matched = this.#activeBreakpointConfig();
+    return matched !== null && key in matched;
   }
 
   /** @returns {BreakpointConfig | null} */
@@ -1484,6 +1676,7 @@ class WCAGUICarousel extends HTMLElement {
       this.#gap = this.#defaultGap;
     }
     this.#applyTrackCSSVars();
+    this.#applyBreakpointOptions(matched);
     this.#syncLoop();
     this.#updateButtonStates();
     this.#renderControlsRow();
@@ -1640,7 +1833,14 @@ class WCAGUICarousel extends HTMLElement {
     // target — which happens when rapid clicks restart the animation faster than
     // it completes — re-issue the scroll so the track finishes the trip.
     if (this.#programmaticTarget !== null) {
-      if (landedPosition === this.#programmaticTarget) {
+      // When slide-align="center" is clamped at an end, several slides share one resting
+      // position and the nearest one may not be the target, so also accept arriving at its spot.
+      const targetItem = this.#trackItems()[this.#cloneCount + this.#programmaticTarget - 1];
+      const arrived = landedPosition === this.#programmaticTarget
+        || (this.#slideAlign === "center"
+          && targetItem !== undefined
+          && Math.abs(this.#itemLeft(targetItem) - this.#track.scrollLeft) < 2);
+      if (arrived) {
         this.#programmaticTarget = null;
         if (this.#programmaticClearTimer) {
           clearTimeout(this.#programmaticClearTimer);
@@ -1677,12 +1877,12 @@ class WCAGUICarousel extends HTMLElement {
     if (!track) return this.#currentSlide;
     const items = this.#trackItems();
     if (items.length === 0) return this.#currentSlide;
-    const base = items[0].offsetLeft;
     const scrollLeft = track.scrollLeft;
     let nearest = 0;
     let nearestDistance = Infinity;
     items.forEach((item, i) => {
-      const distance = Math.abs(item.offsetLeft - base - scrollLeft);
+      // #itemLeft is the item's resting scrollLeft, which also covers slide-align="center"
+      const distance = Math.abs(this.#itemLeft(item) - scrollLeft);
       if (distance < nearestDistance) { nearestDistance = distance; nearest = i; }
     });
     return nearest - this.#cloneCount + 1;

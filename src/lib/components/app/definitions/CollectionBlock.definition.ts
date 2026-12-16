@@ -182,6 +182,20 @@ function arrowsSection(): SectionSchema {
         ],
       },
       {
+        type: "select",
+        label: "Button shape",
+        property: "props.arrows.shape",
+        showWhen: shown,
+        description: "Default is a tall rectangle, or a circle when the arrows sit with the dots.",
+        defaultValue: "default",
+        options: [
+          { value: "default", text: "Default" },
+          { value: "circle", text: "Circle" },
+          { value: "squared", text: "Square" },
+          { value: "squared-rounded", text: "Rounded square" },
+        ],
+      },
+      {
         type: "segmentedbutton",
         label: "Height on the cards",
         property: "props.arrows.vertical",
