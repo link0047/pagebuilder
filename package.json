@@ -31,6 +31,7 @@
 	"packageManager": "pnpm@12.0.0",
 	"dependencies": {
 		"@neondatabase/serverless": "^1.2.1",
+		"@opentelemetry/api": "^1.10.0",
 		"@sentry/sveltekit": "^11.25.0",
 		"@types/html-minifier-terser": "^7.0.2",
 		"better-auth": "1.7.12",
